@@ -95,8 +95,14 @@ namespace WhisperSubs
                 new PluginPageInfo
                 {
                     Name = this.Name,
-                    EmbeddedResourcePath = GetType().Namespace + ".Web.configPage.html",
+                    EmbeddedResourcePath = GetType().Namespace + ".Web.simpleConfigPage.html",
                     EnableInMainMenu = true
+                },
+                // The original all-in-one page, kept for engine/model downloads and the worker editor.
+                new PluginPageInfo
+                {
+                    Name = "WhisperSubsAdvanced",
+                    EmbeddedResourcePath = GetType().Namespace + ".Web.configPage.html"
                 },
                 new PluginPageInfo
                 {

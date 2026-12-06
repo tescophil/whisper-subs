@@ -165,7 +165,7 @@ namespace WhisperSubs.Setup
             // Only the auto-downloaded binary can be attributed to a release. A manual path or a
             // PATH binary is the admin's to manage, and an empty recorded version means the download
             // predates this tracking, so neither is flagged.
-            var pluginVersion = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? string.Empty;
+            var pluginVersion = UpstreamBinaryRelease;
             var binaryFromOlderRelease = IsBinaryFromOlderRelease(
                 isAutoDownloaded: autoBinaryExists && !configBinaryValid,
                 installedVersion: config.WhisperBinaryVersion,
@@ -690,8 +690,7 @@ namespace WhisperSubs.Setup
                         config.WhisperBinaryVariant = currentVariant;
                         // Record the release this came from. The URL is version-pinned, so without this
                         // there is no way to tell a binary from a superseded release from a current one.
-                        config.WhisperBinaryVersion =
-                            typeof(Plugin).Assembly.GetName().Version?.ToString() ?? string.Empty;
+                        config.WhisperBinaryVersion = UpstreamBinaryRelease;
                         Plugin.Instance.SaveConfiguration();
 
                         lock (_lock)
@@ -750,13 +749,17 @@ namespace WhisperSubs.Setup
         /// successfully, or a user-friendly error string if validation failed (e.g. missing
         /// shared library). Does NOT touch the <c>_isRunning</c> lock — the caller owns it.
         /// </summary>
+        /// <summary>The GeiserX/whisper-subs release whose whisper-cli builds this fork downloads.</summary>
+        internal const string UpstreamBinaryRelease = "4.18.0.0";
+
         [ExcludeFromCodeCoverage(Justification = "HTTP download + process validation")]
         private async Task<string?> DownloadAndValidateVariantAsync(string variant, CancellationToken cancellationToken)
         {
             Directory.CreateDirectory(WhisperDirectory);
 
             var platform = GetPlatformIdentifier();
-            var version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "3.3.0.0";
+            // This build's own version has no upstream release; binaries come from the upstream release it is based on.
+            var version = UpstreamBinaryRelease;
             var assetName = BinaryCatalog.GetAssetName(platform, variant);
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) assetName += ".exe";
 

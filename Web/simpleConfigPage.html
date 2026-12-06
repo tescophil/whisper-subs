@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WhisperSubs</title>
+</head>
+<body>
+    <div data-role="page" class="page type-interior pluginConfigurationPage" data-name="whisperSubsSimplePage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+        <style>
+            .ws-tabs { display: flex; flex-wrap: wrap; row-gap: 0; gap: 0.3em; border-bottom: 1px solid rgba(255,255,255,0.12); margin: 0.5em 0 1.4em 0; align-items: flex-end; }
+            .ws-tabbtn { background: none; border: none; color: inherit; opacity: 0.65; padding: 0.7em 1em; cursor: pointer; font: inherit; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+            .ws-tabbtn:hover { opacity: 0.9; }
+            .ws-tabbtn.active { opacity: 1; border-bottom-color: #00a4dc; }
+            .ws-tabbtn.adv { font-size: 0.9em; }
+            .ws-advtoggle { margin-left: auto; font-size: 0.85em; opacity: 0.7; padding: 0.7em 0.5em; cursor: pointer; background: none; border: none; color: inherit; font-family: inherit; }
+            .ws-advtoggle:hover { opacity: 1; }
+            .ws-tab { display: none; }
+            .ws-tab.active { display: block; }
+            .ws-card { background: rgba(255,255,255,0.04); border-radius: 8px; padding: 1.1em 1.3em; margin-bottom: 1.2em; }
+            .ws-card h2 { margin: 0 0 0.5em 0; font-size: 1.15em; }
+            .ws-sub { opacity: 0.7; margin: -0.2em 0 1em 0; font-size: 0.92em; }
+            .ws-row { display: flex; gap: 0.6em; flex-wrap: wrap; align-items: center; }
+            .ws-ok { color: #52B54B; } .ws-bad { color: #E05555; } .ws-warn { color: #E0A030; } .ws-dim { opacity: 0.6; }
+            .ws-checks { list-style: none; padding: 0; margin: 0.8em 0 0 0; }
+            .ws-checks li { padding: 0.25em 0; display: flex; gap: 0.6em; align-items: flex-start; }
+            .ws-card code, .ws-checks code { background: rgba(0,0,0,0.3); padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.88em; user-select: all; word-break: break-all; }
+            .ws-help summary { cursor: pointer; opacity: 0.8; margin-top: 0.8em; }
+            .ws-help pre { background: rgba(0,0,0,0.3); padding: 0.8em; border-radius: 4px; font-size: 0.85em; white-space: pre-wrap; word-break: break-all; }
+            .ws-note { font-size: 0.88em; padding: 0.6em 0.8em; border-left: 3px solid #E0A030; background: rgba(224,160,48,0.08); margin: 0.6em 0; }
+            .ws-libs { columns: 2; }
+            /* status */
+            .ws-now { display: flex; gap: 1em; align-items: center; }
+            .ws-dot { width: 0.8em; height: 0.8em; border-radius: 50%; background: #888; flex: none; }
+            .ws-dot.busy { background: #00a4dc; animation: wsPulse 1.2s infinite; }
+            .ws-dot.err { background: #E05555; }
+            @keyframes wsPulse { 50% { opacity: 0.3; } }
+            .ws-big { font-size: 1.15em; }
+            .ws-bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; margin-top: 0.6em; }
+            .ws-bar > div { height: 100%; background: #00a4dc; transition: width 0.5s; }
+            .ws-stats { display: flex; gap: 2em; flex-wrap: wrap; margin-top: 1em; }
+            .ws-stat b { display: block; font-size: 1.5em; font-weight: 500; }
+            .ws-stat span { opacity: 0.65; font-size: 0.85em; }
+            .ws-table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+            .ws-table td, .ws-table th { padding: 0.45em 0.5em; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.07); }
+            .ws-table th { opacity: 0.6; font-weight: normal; font-size: 0.85em; }
+            .ws-pill { font-size: 0.78em; padding: 0.1em 0.55em; border-radius: 1em; background: rgba(255,255,255,0.1); white-space: nowrap; }
+            .ws-empty { opacity: 0.55; font-style: italic; padding: 0.3em 0; }
+            /* log */
+            .ws-log { background: rgba(0,0,0,0.35); border-radius: 6px; padding: 0.6em 0.8em; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8em; line-height: 1.45; max-height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+            .ws-log .l-err { color: #ff7b7b; } .ws-log .l-wrn { color: #e6b450; } .ws-log .l-ts { opacity: 0.5; } .ws-log .l-src { color: #6fb3d2; }
+            .ws-log .l-cont { opacity: 0.75; padding-left: 2em; display: block; }
+            .ws-logbar { display: flex; gap: 0.8em; flex-wrap: wrap; align-items: center; margin-bottom: 0.8em; }
+            .ws-logbar select, .ws-logbar input[type=search] { background: rgba(255,255,255,0.08); color: inherit; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; padding: 0.4em 0.6em; font: inherit; font-size: 0.9em; }
+            .ws-logbar label { font-size: 0.9em; display: flex; gap: 0.35em; align-items: center; cursor: pointer; }
+.ws-field { margin: 0 0 1.1em 0; }
+            .ws-field > label { display: block; font-size: 0.9em; opacity: 0.8; margin-bottom: 0.35em; }
+            .ws-input { width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.08); color: inherit; border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; padding: 0.55em 0.7em; font: inherit; }
+            .ws-input:focus { outline: none; border-color: #00a4dc; }
+            select.ws-input option { background: #202020; }
+            .ws-check > label { display: flex !important; gap: 0.6em; align-items: center; opacity: 1 !important; font-size: 1em !important; cursor: pointer; }
+            .ws-check input[type=checkbox] { width: 1.15em; height: 1.15em; accent-color: #00a4dc; margin: 0; flex: none; }
+            .ws-field .fieldDescription { margin-top: 0.3em; }
+                        /* save bar */
+            .ws-savebar { position: sticky; bottom: 0; padding: 0.9em 0; display: flex; gap: 0.6em; align-items: center; background: linear-gradient(transparent, rgba(16,16,16,0.95) 30%); }
+            .ws-savebar .ws-dirty { font-size: 0.85em; opacity: 0.75; }
+        </style>
+        <div data-role="content">
+            <div class="content-primary">
+                <h1 style="margin-bottom:0.2em;">WhisperSubs</h1>
+
+                <nav class="ws-tabs" id="wsTabs">
+                    <button type="button" class="ws-tabbtn" data-tab="status">Status</button>
+                    <button type="button" class="ws-tabbtn" data-tab="log">Log</button>
+                    <button type="button" class="ws-tabbtn" data-tab="settings">Settings</button>
+                    <button type="button" class="ws-advtoggle" id="wsAdvToggle">Show advanced ▸</button>
+                </nav>
+
+                <!-- ═════════════ STATUS ═════════════ -->
+                <section class="ws-tab" data-tab="status">
+                    <div class="ws-card">
+                        <div class="ws-now">
+                            <span class="ws-dot" id="stDot"></span>
+                            <div style="flex:1; min-width:0;">
+                                <div class="ws-big" id="stTitle">Loading…</div>
+                                <div class="ws-dim" id="stPhase" style="font-size:0.9em;"></div>
+                            </div>
+                            <button is="emby-button" type="button" class="raised" id="stRun"><span>Run now</span></button>
+                        </div>
+                        <div class="ws-bar" id="stBarWrap" style="display:none;"><div id="stBar" style="width:0%"></div></div>
+                        <div class="ws-stats">
+                            <div class="ws-stat"><b id="stQueued">–</b><span>queued</span></div>
+                            <div class="ws-stat"><b id="stDone">–</b><span>done this session</span></div>
+                            <div class="ws-stat"><b id="stFailed">–</b><span>failed</span></div>
+                            <div class="ws-stat" id="stTaskWrap" style="display:none;"><b id="stTask">–</b><span>scheduled sweep</span></div>
+                        </div>
+                        <div id="stErr" class="ws-note" style="display:none; border-left-color:#E05555; background:rgba(224,85,85,0.08);"></div>
+                    </div>
+
+                    <div class="ws-card">
+                        <h2>Transcription server</h2>
+                        <div id="stServer" class="ws-dim">Checking…</div>
+                    </div>
+
+                    <div class="ws-card">
+                        <h2>Working now</h2>
+                        <table class="ws-table"><thead><tr><th>Worker</th><th>Busy</th><th>Title</th></tr></thead><tbody id="stWorkers"></tbody></table>
+                    </div>
+
+                    <div class="ws-card">
+                        <h2>Up next</h2>
+                        <table class="ws-table"><thead><tr><th>Title</th><th>Language</th><th>Priority</th></tr></thead><tbody id="stPending"></tbody></table>
+                    </div>
+
+                    <div class="ws-card" id="stRequestsCard" style="display:none;">
+                        <h2>Requests waiting for approval</h2>
+                        <table class="ws-table"><thead><tr><th>Title</th><th>From</th><th>Language</th><th></th></tr></thead><tbody id="stRequests"></tbody></table>
+                    </div>
+                </section>
+
+                <!-- ═════════════ LOG ═════════════ -->
+                <section class="ws-tab" data-tab="log">
+                    <div class="ws-logbar">
+                        <select id="lgFile" title="Log file"></select>
+                        <select id="lgLevel" title="Level">
+                            <option value="all">All levels</option>
+                            <option value="wrn">Warnings and errors</option>
+                            <option value="err">Errors only</option>
+                        </select>
+                        <input type="search" id="lgSearch" placeholder="Filter…" />
+                        <label><input type="checkbox" id="lgAll" /> all Jellyfin lines</label>
+                        <label><input type="checkbox" id="lgAuto" checked /> auto-refresh</label>
+                        <button is="emby-button" type="button" class="raised" id="lgRefresh"><span>Refresh</span></button>
+                    </div>
+                    <div class="ws-dim" id="lgInfo" style="font-size:0.85em; margin-bottom:0.5em;"></div>
+                    <div class="ws-log" id="lgBody"></div>
+                </section>
+
+                <!-- ═════════════ SETTINGS ═════════════ -->
+                <section class="ws-tab" data-tab="settings">
+                    <div class="ws-card">
+                        <h2>Transcription server (akou)</h2>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="cfAkouUrl" label="Server address" placeholder="http://192.168.1.50:8476" autocomplete="off" spellcheck="false" />
+                            <div class="fieldDescription">IP or hostname and port of the akou machine, with no <code>/v1</code> on the end.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="password" id="cfAkouKey" label="API key" placeholder="ak_…" autocomplete="new-password" spellcheck="false" maxlength="256" />
+                            <div class="fieldDescription">Create one on the akou machine with <code>akou keys create --name whisper-subs --scope jobs</code></div>
+                        </div>
+                        <div class="ws-row">
+                            <button is="emby-button" type="button" id="cfTest" class="raised"><span>Test connection</span></button>
+                            <label style="font-size:0.9em; opacity:0.8; cursor:pointer;"><input type="checkbox" id="cfShowKey" style="vertical-align:middle;" /> show key</label>
+                        </div>
+                        <ul class="ws-checks" id="cfChecks"></ul>
+                        <details class="ws-help">
+                            <summary>Setting up akou on another machine</summary>
+<pre>docker run -d --name akou --restart unless-stopped \
+  -e AKOU_BEHIND_PROXY=true -p 8476:8476 \
+  -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.0
+docker exec akou akou models pull best
+docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
+                            <p style="font-size:0.9em;">Leave akou's <code>server.public_host</code> empty so it accepts its IP address. akou has no TLS, so keep the port on your own network.</p>
+                        </details>
+                        <div class="checkboxContainer" style="margin-top:1em;">
+                            <label><input is="emby-checkbox" type="checkbox" id="cfAkouOnly" /><span>Only use akou (never transcribe on this Jellyfin server)</span></label>
+                        </div>
+                    </div>
+
+                    <div class="ws-card">
+                        <h2>What to make</h2>
+                        <div class="selectContainer">
+                            <select is="emby-select" id="cfMode" label="Subtitles">
+                                <option value="0">Full subtitles in the spoken language</option>
+                                <option value="2">Full + forced (foreign lines only)</option>
+                                <option value="1">Forced only</option>
+                                <option value="3">English translation only</option>
+                            </select>
+                        </div>
+                        <div id="cfModeNote" class="ws-note" style="display:none;"></div>
+                        <div class="selectContainer">
+                            <select is="emby-select" id="cfLang" label="Language of your media"></select>
+                            <div class="fieldDescription" id="cfLangNote"></div>
+                        </div>
+                        <div class="checkboxContainer" id="cfTranslateWrap">
+                            <label><input is="emby-checkbox" type="checkbox" id="cfTranslate" /><span>Also make an English subtitle when the audio isn't English</span></label>
+                            <div class="fieldDescription" id="cfTranslateNote">With Language on Auto, every title without English subtitles gets a short language check first. On a CPU-only akou, that check costs a few minutes per title.</div>
+                        </div>
+                    </div>
+
+                    <div class="ws-card">
+                        <h2>When to run</h2>
+                        <div class="checkboxContainer">
+                            <label><input is="emby-checkbox" type="checkbox" id="cfAuto" /><span>Automatically subtitle titles that have none (daily task)</span></label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label><input is="emby-checkbox" type="checkbox" id="cfSkip" /><span>Skip titles that already have a subtitle</span></label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label><input is="emby-checkbox" type="checkbox" id="cfPause" /><span>Pause while someone is watching</span></label>
+                        </div>
+                        <h3 style="margin:1.1em 0 0.2em 0; font-size:1em;">Libraries</h3>
+                        <div class="fieldDescription" style="margin-bottom:0.5em;">The daily task covers only the ticked libraries. With none ticked, it covers every library.</div>
+                        <div class="ws-libs" id="cfLibs"><span class="ws-dim">Loading…</span></div>
+                    </div>
+                </section>
+
+                <!-- Advanced tabs are generated from ADVANCED below. -->
+                <div id="wsAdvSections"></div>
+
+                <div class="ws-savebar" id="wsSaveBar" style="display:none;">
+                    <button is="emby-button" type="button" class="raised button-submit" id="wsSave"><span>Save</span></button>
+                    <span class="ws-dirty" id="wsDirty"></span>
+                </div>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                'use strict';
+                var PLUGIN_ID = '97124bd9-c8cd-4a53-a213-e593aa3fef52';
+                var pages = document.querySelectorAll('[data-name="whisperSubsSimplePage"]');
+                var view = pages[pages.length - 1];
+                function $(sel) { return view.querySelector(sel); }
+                function $$(sel) { return Array.prototype.slice.call(view.querySelectorAll(sel)); }
+                function el(tag, props, kids) {
+                    var e = document.createElement(tag);
+                    if (props) Object.keys(props).forEach(function (k) {
+                        if (k === 'text') e.textContent = props[k];
+                        else if (k === 'cls') e.className = props[k];
+                        else e.setAttribute(k, props[k]);
+                    });
+                    (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+                    return e;
+                }
+
+                // ── Languages (Qwen3-ASR's 30 plus a few common ones) ──
+                var LANGS = [['auto', 'Auto (detect from the audio)'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'],
+                    ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['sv', 'Swedish'], ['da', 'Danish'], ['fi', 'Finnish'],
+                    ['pl', 'Polish'], ['cs', 'Czech'], ['hu', 'Hungarian'], ['ro', 'Romanian'], ['el', 'Greek'], ['ru', 'Russian'],
+                    ['tr', 'Turkish'], ['ar', 'Arabic'], ['fa', 'Persian'], ['hi', 'Hindi'], ['th', 'Thai'], ['vi', 'Vietnamese'],
+                    ['id', 'Indonesian'], ['ms', 'Malay'], ['fil', 'Filipino'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'],
+                    ['yue', 'Cantonese'], ['mk', 'Macedonian']];
+                var TIERS = [['Critical', 'Critical'], ['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['Background', 'Background']];
+
+                // ── Advanced settings, one tab per group. k = config key ('@akou.X' = the akou worker row).
+                //    t: bool | int | float | text | select | list. blank: value saved when the box is left empty.
+                var ADVANCED = [
+                    { id: 'akou', title: 'akou', intro: 'How subtitle jobs behave on the akou server.', fields: [
+                        { k: '@akou.Priority', t: 'int', l: 'Job priority', min: -10, max: 10, def: -5, h: 'Higher runs first on akou. akou\'s other clients use 0, so the default of -5 lets them go first.' },
+                        { k: '@akou.WindowSeconds', t: 'int', l: 'Seconds of audio per job', min: 60, max: 7200, blank: 0, ph: '600', h: 'Each title is sent in pieces of this length, so other akou clients get a turn between pieces. Leave it blank for 600.' },
+                        { k: '@akou.Languages', t: 'list', l: 'Languages akou may detect', ph: 'all 30', h: 'Comma-separated codes, for example en, es, fr. Detection can only pick from this list. A short list makes it more reliable.' }
+                    ]},
+                    { id: 'files', title: 'Files', intro: 'Names and contents of the subtitle files.', fields: [
+                        { k: 'SubtitleLabel', t: 'text', l: 'Label', def: 'WhisperSubs', h: 'Goes in the file name and appears as the track name in the player.' },
+                        { k: 'SubtitleFilenameTemplate', t: 'text', l: 'File name template', def: '{name}.{lang}.{label}{.type}', h: 'Tokens: {name} {lang} {label} {.type}. It must contain {name}, {lang} and {label}.' },
+                        { k: 'SubtitleMaxLineLength', t: 'int', l: 'Maximum characters per subtitle', min: 0, max: 500, blank: 0, ph: 'automatic', h: 'Breaks long lines. Leave it blank for the default (42 for akou).' },
+                        { k: 'AudioLanguageSelection', t: 'select', l: 'Titles with several audio languages', o: [['All', 'Subtitle every audio language'], ['PrimaryOnly', 'Only the main audio track']] },
+                        { k: 'GenerateOriginalLanguageSubtitles', t: 'bool', l: 'Make subtitles in the spoken language', h: 'Turn this off to make only English translations.' },
+                        { k: 'IgnoreForcedSubtitles', t: 'bool', l: 'A forced-only subtitle doesn\'t count as "already has subtitles"' },
+                        { k: 'CountImageSubtitlesAsPresent', t: 'bool', l: 'Image subtitles (PGS, VobSub) count as "already has subtitles"' },
+                        { k: 'EnableLyricsGeneration', t: 'bool', l: 'Make .lrc lyrics for music libraries (experimental)' }
+                    ]},
+                    { id: 'timing', title: 'Timing', intro: 'How subtitle times line up with speech.', fields: [
+                        { k: 'CompensateAudioOffset', t: 'bool', l: 'Correct for audio that doesn\'t start at 0:00' },
+                        { k: 'AlignSubtitlesToSpeech', t: 'bool', l: 'Move subtitle start times to where speech begins' },
+                        { k: 'AlignSubtitlesToSpeechWithVad', t: 'bool', l: 'Also do this for subtitles from akou and other workers', h: 'Only moves a subtitle later, never earlier. Try it if subtitles appear too early.' }
+                    ]},
+                    { id: 'detection', title: 'Detection', intro: 'Language detection. Forced subtitles use it to find foreign lines.', fields: [
+                        { k: 'ForcedLanguageMinProbability', t: 'float', l: 'Confidence needed to call a line foreign (0–1)', min: 0, max: 1, step: 0.05, def: 0.3 },
+                        { k: 'TranslateForcedLinesToEnglish', t: 'bool', l: 'In English titles, translate the foreign lines into English' },
+                        { k: 'UncoveredForcedLines', t: 'select', l: 'Foreign line in a language akou doesn\'t know', o: [['Whisper', 'Use Whisper on this server'], ['Skip', 'Leave it out']] },
+                        { k: 'LanguageDetectionSampleSeconds', t: 'int', l: 'Seconds of audio used for detection', min: 0, max: 600, def: 30 },
+                        { k: 'DetectLanguageWithTranscriptionModel', t: 'bool', l: 'Detect with the big model (local Whisper only: more accurate, much slower)' },
+                        { k: 'DetectionDevice', t: 'select', l: 'Run local detection on', o: [['Auto', 'Auto'], ['Gpu', 'GPU'], ['Cpu', 'CPU']] },
+                        { k: 'DetectionThreadCount', t: 'int', l: 'Detection CPU threads', min: 0, max: 256, blank: 0, ph: 'automatic' },
+                        { k: 'DetectionBatchSize', t: 'int', l: 'Pieces per detection run', min: 1, max: 64, def: 32 },
+                        { k: 'DetectionTimeoutSeconds', t: 'int', l: 'Detection timeout (seconds)', min: 30, max: 3600, def: 300 }
+                    ]},
+                    { id: 'queue', title: 'Queue', intro: 'Retries, time limits and the daily task.', fields: [
+                        { k: 'JobMaxRetries', t: 'int', l: 'Retries for a failed title', min: 0, max: 20, def: 3 },
+                        { k: 'TaskMaxRuntimeHours', t: 'int', l: 'Stop the daily task after (hours, 0 = never)', min: 0, max: 168, def: 6, h: 'The next run picks up where this one stopped.' },
+                        { k: 'JobTimeoutRealtimeFactor', t: 'float', l: 'Give up on a job taking this many times the audio length', min: 1, max: 100, step: 0.5, def: 6, h: 'Your akou runs at about 2.4×, so keep this above 3.' },
+                        { k: 'JobMinTimeoutSeconds', t: 'int', l: 'Minimum job timeout (seconds)', min: 10, max: 86400, def: 60 },
+                        { k: 'JobMaxTimeoutHours', t: 'int', l: 'Maximum job timeout (hours)', min: 1, max: 168, def: 12 },
+                        { k: 'RemoteTitlesPerRequestSlot', t: 'int', l: 'Titles prepared ahead per worker slot', min: 1, max: 4, def: 1, h: 'At 2, the next title\'s audio is extracted while akou works on the current one.' },
+                        { k: 'SuspendRemoteJobsDuringPlayback', t: 'bool', l: 'Pausing for playback also pauses work done here for akou jobs' },
+                        { k: 'CacheSkippedItems', t: 'bool', l: 'Remember finished titles between runs (faster daily task)' },
+                        { k: 'SkipCacheExpiryDays', t: 'int', l: 'Re-check remembered titles after (days, 0 = never)', min: 0, max: 3650, def: 30 },
+                        { k: 'CleanTempLeftoversAtStart', t: 'bool', l: 'Delete temporary files from interrupted jobs at startup' },
+                        { action: 'clearSkip', l: 'Forget remembered titles', h: 'The next daily run re-checks every title.' }
+                    ]},
+                    { id: 'requests', title: 'Requests', intro: 'Let non-admin users ask for subtitles from a title\'s page.', fields: [
+                        { k: 'AllowUserRequests', t: 'bool', l: 'Allow users to request subtitles' },
+                        { k: 'AutoApproveUserRequests', t: 'bool', l: 'Approve requests automatically', h: 'When this is off, requests wait for you on the Status tab.' },
+                        { k: 'AdminRequestTier', t: 'select', l: 'Priority of your own requests', o: TIERS },
+                        { k: 'UserRequestTier', t: 'select', l: 'Priority of user requests', o: TIERS },
+                        { k: 'UserRequestDailyQuota', t: 'int', l: 'Requests per user per period (0 = unlimited)', min: 0, max: 10000, def: 5 },
+                        { k: 'UserRequestQuotaWindowHours', t: 'int', l: 'Period length (hours)', min: 1, max: 8760, def: 24 },
+                        { k: 'UserRequestActiveCap', t: 'int', l: 'Open requests per user (0 = unlimited)', min: 0, max: 10000, def: 3 },
+                        { k: 'UserRequestMaxItemsPerRequest', t: 'int', l: 'Most episodes in one request', min: 1, max: 100000, def: 200 },
+                        { k: 'UserRequestGlobalCap', t: 'int', l: 'Open requests across all users (0 = unlimited)', min: 0, max: 100000, def: 500 }
+                    ]},
+                    { id: 'local', title: 'Local engine', intro: 'Only used when Whisper or Qwen3-ASR is installed on this Jellyfin server. To download engines or models, add extra workers or change vocal separation, use the classic page.', fields: [
+                        { link: '#/configurationpage?name=WhisperSubsAdvanced', l: 'Open the classic settings page (downloads, workers, vocal separation)' },
+                        { k: 'TranscriptionEngine', t: 'select', l: 'Engine', o: [['whisper', 'Whisper'], ['qwen3', 'Qwen3-ASR (experimental)']] },
+                        { k: 'WhisperBinaryPath', t: 'text', l: 'whisper-cli path', ph: 'automatic' },
+                        { k: 'WhisperModelPath', t: 'text', l: 'Whisper model path' },
+                        { k: 'WhisperThreadCount', t: 'int', l: 'CPU threads', min: 0, max: 256, blank: 0, ph: '4' },
+                        { k: 'CustomWhisperArgs', t: 'text', l: 'Extra whisper-cli arguments' },
+                        { k: 'VulkanDevice', t: 'text', l: 'Vulkan device', ph: 'first GPU', h: 'A device index such as 0, or 0,1.' },
+                        { k: 'MaxFullModelEngines', t: 'int', l: 'Full models loaded at once', min: 1, max: 8, def: 1, h: 'Each takes about 5–6 GB of memory.' },
+                        { k: 'AllowDetectionBesideFullModel', t: 'bool', l: 'Let small-model detection run beside them' },
+                        { k: 'EnableVad', t: 'bool', l: 'Voice activity detection (Silero)' },
+                        { k: 'VadModelVersion', t: 'select', l: 'VAD model', o: [['', 'v5.1.2 (default)'], ['v5.1.2', 'v5.1.2'], ['v6.2.0', 'v6.2.0']] },
+                        { k: 'VadThreshold', t: 'float', l: 'VAD threshold', min: 0, max: 1, step: 0.05, blank: -1, ph: 'default' },
+                        { k: 'VadMinSpeechDurationMs', t: 'int', l: 'VAD minimum speech (ms)', min: 0, max: 60000, blank: -1, ph: 'default' },
+                        { k: 'VadMinSilenceDurationMs', t: 'int', l: 'VAD minimum silence (ms)', min: 0, max: 60000, blank: -1, ph: 'default' },
+                        { k: 'VadMaxSpeechDurationS', t: 'float', l: 'VAD maximum speech (s)', min: 0, max: 3600, blank: -1, ph: 'unlimited' },
+                        { k: 'VadSpeechPadMs', t: 'int', l: 'VAD padding (ms)', min: 0, max: 10000, blank: -1, ph: 'default' },
+                        { k: 'VadSamplesOverlap', t: 'float', l: 'VAD overlap (s)', min: 0, max: 10, step: 0.05, blank: -1, ph: 'default' },
+                        { k: 'Qwen3UseAligner', t: 'bool', l: 'Qwen3-ASR: use the word aligner when installed' },
+                        { k: 'LocalQwen3WindowSeconds', t: 'int', l: 'Qwen3-ASR seconds per pass', min: 60, max: 7200, def: 600 },
+                        { k: 'CrispAsrThreadCount', t: 'int', l: 'CrispASR threads', min: 0, max: 256, blank: 0, ph: 'automatic' }
+                    ]}
+                ];
+
+                var state = { cfg: null, tab: null, adv: false, akouTranslates: null, timers: {}, dirty: false, loaded: false, log: { text: '', file: '' } };
+                try { state.adv = localStorage.getItem('whisperSubs.adv') === '1'; } catch (e) { }
+
+                // ── HTTP helpers ──
+                function authHeader() {
+                    var t = '';
+                    try { t = ApiClient.accessToken(); } catch (e) { }
+                    return t ? { 'Authorization': 'MediaBrowser Token="' + t + '"' } : {};
+                }
+                function req(method, path, body, asText) {
+                    var h = authHeader();
+                    if (body !== undefined) h['Content-Type'] = 'application/json';
+                    return fetch(ApiClient.getUrl(path), { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        if (asText) return r.text();
+                        var ct = r.headers.get('content-type') || '';
+                        return ct.indexOf('json') >= 0 ? r.json() : null;
+                    });
+                }
+
+                // ── Config helpers ──
+                function isAkou(w) { return w && String(w.Dialect || '').trim().toLowerCase() === 'akou'; }
+                function akouRow(cfg, create) {
+                    cfg.Workers = cfg.Workers || [];
+                    for (var i = 0; i < cfg.Workers.length; i++) if (isAkou(cfg.Workers[i])) return cfg.Workers[i];
+                    if (!create) return null;
+                    var row = { Id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), Name: 'akou', Enabled: true,
+                        ApiUrl: '', ApiKey: '', Model: '', MaxConcurrency: 1, CostWeight: 0, CanTranslate: false, TranslateTargets: [],
+                        Dialect: 'akou', MaxUploadBytes: 0, UploadCodec: 'wav', Priority: -5, WindowSeconds: 0, Languages: [] };
+                    cfg.Workers.push(row);
+                    return row;
+                }
+                function getKey(cfg, k) {
+                    if (k.indexOf('@akou.') === 0) { var r = akouRow(cfg, false); return r ? r[k.slice(6)] : undefined; }
+                    return cfg[k];
+                }
+                function setKey(cfg, k, v) {
+                    if (k.indexOf('@akou.') === 0) { akouRow(cfg, true)[k.slice(6)] = v; return; }
+                    cfg[k] = v;
+                }
+                // akou's routes live under /v1 and the plugin adds that itself.
+                function cleanUrl(u) {
+                    u = (u || '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
+                    if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;
+                    return u;
+                }
+
+                // ═════════════ Tabs ═════════════
+                function buildAdvancedTabs() {
+                    var nav = $('#wsTabs'), toggle = $('#wsAdvToggle'), holder = $('#wsAdvSections');
+                    ADVANCED.forEach(function (g) {
+                        nav.insertBefore(el('button', { type: 'button', cls: 'ws-tabbtn adv', 'data-tab': g.id, 'data-adv': '1', text: g.title }), toggle);
+                        var sec = el('section', { cls: 'ws-tab', 'data-tab': g.id });
+                        var card = el('div', { cls: 'ws-card' }, [el('h2', { text: g.title }), g.intro ? el('p', { cls: 'ws-sub', text: g.intro }) : null]);
+                        g.fields.forEach(function (f) { card.appendChild(renderField(f)); });
+                        sec.appendChild(card);
+                        holder.appendChild(sec);
+                    });
+                }
+                function renderField(f) {
+                    if (f.link) {
+                        return el('p', null, [el('a', { href: f.link, 'is': 'emby-linkbutton', cls: 'button-link', text: f.l + ' →' })]);
+                    }
+                    if (f.action) {
+                        var b = el('button', { type: 'button', 'is': 'emby-button', cls: 'raised', 'data-action': f.action }, [el('span', { text: f.l })]);
+                        return el('div', { cls: 'inputContainer' }, [b, f.h ? el('div', { cls: 'fieldDescription', text: f.h }) : null]);
+                    }
+                    var id = 'adv_' + f.k.replace(/[^A-Za-z0-9]/g, '_');
+                    var help = f.h ? el('div', { cls: 'fieldDescription', text: f.h }) : null;
+                    if (f.t === 'bool') {
+                        var cb = el('input', { type: 'checkbox', id: id, 'data-k': f.k });
+                        return el('div', { cls: 'ws-field ws-check' }, [el('label', null, [cb, el('span', { text: f.l })]), help]);
+                    }
+                    if (f.t === 'select') {
+                        var sel = el('select', { id: id, 'data-k': f.k, cls: 'ws-input' });
+                        f.o.forEach(function (o) { sel.appendChild(el('option', { value: o[0], text: o[1] })); });
+                        return el('div', { cls: 'ws-field' }, [el('label', { 'for': id, text: f.l }), sel, help]);
+                    }
+                    var attrs = { id: id, 'data-k': f.k, cls: 'ws-input', type: (f.t === 'int' || f.t === 'float') ? 'number' : 'text', autocomplete: 'off', spellcheck: 'false' };
+                    if (f.min != null) attrs.min = f.min;
+                    if (f.max != null) attrs.max = f.max;
+                    attrs.step = f.step != null ? f.step : (f.t === 'int' ? 1 : 'any');
+                    if (f.t !== 'int' && f.t !== 'float') delete attrs.step;
+                    if (f.ph) attrs.placeholder = f.ph;
+                    return el('div', { cls: 'ws-field' }, [el('label', { 'for': id, text: f.l }), el('input', attrs), help]);
+                }
+                function fieldDef(k) {
+                    for (var i = 0; i < ADVANCED.length; i++) for (var j = 0; j < ADVANCED[i].fields.length; j++) if (ADVANCED[i].fields[j].k === k) return ADVANCED[i].fields[j];
+                    return null;
+                }
+
+                function setAdvanced(on) {
+                    state.adv = on;
+                    try { localStorage.setItem('whisperSubs.adv', on ? '1' : '0'); } catch (e) { }
+                    $$('.ws-tabbtn[data-adv]').forEach(function (b) { b.style.display = on ? '' : 'none'; });
+                    $('#wsAdvToggle').textContent = on ? 'Hide advanced ◂' : 'Show advanced ▸';
+                    if (!on && state.tab && fieldTabIsAdv(state.tab)) showTab('settings');
+                }
+                function fieldTabIsAdv(id) { return ADVANCED.some(function (g) { return g.id === id; }); }
+
+                function showTab(id) {
+                    state.tab = id;
+                    try { sessionStorage.setItem('whisperSubs.tab', id); } catch (e) { }
+                    $$('.ws-tabbtn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === id); });
+                    $$('.ws-tab').forEach(function (s) { s.classList.toggle('active', s.getAttribute('data-tab') === id); });
+                    $('#wsSaveBar').style.display = (id === 'settings' || fieldTabIsAdv(id)) ? '' : 'none';
+                    stopTimers();
+                    if (id === 'status') { pollStatus(); checkServer(); state.timers.status = setInterval(pollStatus, 3000); }
+                    if (id === 'log') { loadLogFiles(); state.timers.log = setInterval(function () { if ($('#lgAuto').checked) loadLog(true); }, 8000); }
+                }
+                function stopTimers() {
+                    Object.keys(state.timers).forEach(function (k) { clearInterval(state.timers[k]); });
+                    state.timers = {};
+                }
+
+                // ═════════════ STATUS ═════════════
+                function pollStatus() {
+                    req('GET', 'Plugins/WhisperSubs/Queue').then(function (q) {
+                        var busy = q.isProcessing;
+                        $('#stDot').className = 'ws-dot' + (busy ? ' busy' : (q.lastError ? ' err' : ''));
+                        $('#stTitle').textContent = busy ? (q.currentItem || 'Working…') : 'Idle';
+                        var phase = [];
+                        if (busy && q.phase) phase.push(q.phase);
+                        if (busy && q.library) phase.push(q.library);
+                        if (!busy) phase.push('Nothing running. Press Generate Subtitles on a title, or Run now to start the daily task.');
+                        $('#stPhase').textContent = phase.join(' · ');
+                        var pct = busy && q.fileProgress > 0 ? Math.min(100, Math.round(q.fileProgress)) : 0;
+                        $('#stBarWrap').style.display = busy ? '' : 'none';
+                        $('#stBar').style.width = pct + '%';
+                        $('#stQueued').textContent = q.remaining || 0;
+                        $('#stDone').textContent = q.processed || 0;
+                        $('#stFailed').textContent = q.failed || 0;
+                        $('#stFailed').className = q.failed ? 'ws-bad' : '';
+                        $('#stTaskWrap').style.display = q.taskTotal ? '' : 'none';
+                        if (q.taskTotal) $('#stTask').textContent = Math.max(0, q.taskTotal - (q.remaining || 0)) + ' / ' + q.taskTotal;
+                        var err = $('#stErr');
+                        if (q.lastError) { err.textContent = 'Last error: ' + q.lastError; err.style.display = ''; } else err.style.display = 'none';
+
+                        var wb = $('#stWorkers'); wb.innerHTML = '';
+                        (q.workers || []).forEach(function (w) {
+                            var items = (w.current || []).join(', ');
+                            wb.appendChild(el('tr', null, [
+                                el('td', null, [w.name || w.id, ' ', el('span', { cls: 'ws-pill', text: w.isLocal ? 'this server' : 'remote' })]),
+                                el('td', { text: (w.inFlight || 0) + ' / ' + (w.maxConcurrency || 1) }),
+                                el('td', { cls: items ? '' : 'ws-dim', text: items || 'idle' })
+                            ]));
+                        });
+                        if (!(q.workers || []).length) wb.appendChild(el('tr', null, [el('td', { colspan: '3', cls: 'ws-empty', text: 'No workers yet. They appear once the first job starts.' })]));
+
+                        var pb = $('#stPending'); pb.innerHTML = '';
+                        (q.pending || []).forEach(function (p) {
+                            var lang = p.target ? ('→ ' + p.target) : (p.language || 'auto');
+                            pb.appendChild(el('tr', null, [el('td', { text: p.name }), el('td', { text: lang }), el('td', null, [el('span', { cls: 'ws-pill', text: p.tier })])]));
+                        });
+                        if (!(q.pending || []).length) pb.appendChild(el('tr', null, [el('td', { colspan: '3', cls: 'ws-empty', text: q.taskTotal ? 'The daily task is going through the library title by title.' : 'Nothing queued.' })]));
+
+                        if (q.pendingRequests > 0) loadRequests(); else $('#stRequestsCard').style.display = 'none';
+                    }).catch(function (e) {
+                        $('#stTitle').textContent = 'Status unavailable';
+                        $('#stPhase').textContent = e.message;
+                        $('#stDot').className = 'ws-dot err';
+                    });
+                }
+
+                function loadRequests() {
+                    req('GET', 'Plugins/WhisperSubs/Requests').then(function (list) {
+                        var pend = (list || []).filter(function (r) { return r.state === 'Pending'; });
+                        $('#stRequestsCard').style.display = pend.length ? '' : 'none';
+                        var tb = $('#stRequests'); tb.innerHTML = '';
+                        pend.forEach(function (r) {
+                            var ok = el('button', { type: 'button', 'is': 'emby-button', cls: 'raised' }, [el('span', { text: 'Approve' })]);
+                            var no = el('button', { type: 'button', 'is': 'emby-button', cls: 'raised' }, [el('span', { text: 'Decline' })]);
+                            ok.addEventListener('click', function () { req('POST', 'Plugins/WhisperSubs/Requests/' + encodeURIComponent(r.requestId) + '/Approve').then(pollStatus); });
+                            no.addEventListener('click', function () { req('POST', 'Plugins/WhisperSubs/Requests/' + encodeURIComponent(r.requestId) + '/Decline').then(pollStatus); });
+                            tb.appendChild(el('tr', null, [
+                                el('td', { text: r.itemName + (r.itemCount > 1 ? ' (' + r.itemCount + ' items)' : '') }),
+                                el('td', { text: r.userName || '' }),
+                                el('td', { text: r.target ? '→ ' + r.target : (r.language || 'auto') }),
+                                el('td', null, [ok, no])
+                            ]));
+                        });
+                    }).catch(function () { });
+                }
+
+                function checkServer() {
+                    var box = $('#stServer');
+                    ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
+                        var row = akouRow(cfg, false);
+                        if (!row || !row.ApiUrl) {
+                            box.textContent = '';
+                            box.appendChild(el('span', { cls: 'ws-warn', text: 'No akou server set. ' }));
+                            var a = el('a', { href: '#', text: 'Add one in Settings' });
+                            a.addEventListener('click', function (e) { e.preventDefault(); showTab('settings'); });
+                            box.appendChild(a);
+                            return;
+                        }
+                        if (row.Enabled === false) { box.textContent = 'akou at ' + row.ApiUrl + ' is switched off.'; box.className = 'ws-warn'; return; }
+                        return req('POST', 'Plugins/WhisperSubs/Setup/TestAkou', { url: row.ApiUrl, key: row.ApiKey || '' }).then(function (r) {
+                            box.className = '';
+                            box.textContent = '';
+                            if (r && r.ok) {
+                                box.appendChild(el('span', { cls: 'ws-ok', text: '● ' }));
+                                box.appendChild(document.createTextNode('akou ' + (r.version || '') + ' at ' + row.ApiUrl + ' is ready'
+                                    + (typeof r.queueDepth === 'number' ? '. ' + r.queueDepth + ' job(s) on the server' : '')
+                                    + (r.translates ? '. It can translate into English.' : '.')));
+                            } else {
+                                box.appendChild(el('span', { cls: 'ws-bad', text: '● ' }));
+                                box.appendChild(document.createTextNode(row.ApiUrl + ': ' + ((r && r.problems && r.problems.length) ? r.problems.join(' ') : (r && r.message) || 'not working')));
+                            }
+                        });
+                    }).catch(function (e) { box.textContent = 'Could not check: ' + e.message; });
+                }
+
+                // ═════════════ LOG ═════════════
+                function loadLogFiles() {
+                    req('GET', 'System/Logs').then(function (files) {
+                        files = (files || []).filter(function (f) { return /\.(log|txt)$/i.test(f.Name || ''); });
+                        files.sort(function (a, b) { return new Date(b.DateModified) - new Date(a.DateModified); });
+                        var sel = $('#lgFile'), prev = sel.value; sel.innerHTML = '';
+                        files.slice(0, 15).forEach(function (f) {
+                            sel.appendChild(el('option', { value: f.Name, text: f.Name + ' (' + Math.round((f.Size || 0) / 1024) + ' KB)' }));
+                        });
+                        if (prev && files.some(function (f) { return f.Name === prev; })) sel.value = prev;
+                        loadLog(false);
+                    }).catch(function (e) { $('#lgInfo').textContent = 'Could not list the log files: ' + e.message; });
+                }
+
+                function loadLog(quiet) {
+                    var name = $('#lgFile').value;
+                    if (!name) { $('#lgBody').textContent = 'No log files found.'; return; }
+                    if (!quiet) $('#lgInfo').textContent = 'Loading ' + name + '…';
+                    req('GET', 'System/Logs/Log?name=' + encodeURIComponent(name), undefined, true).then(function (text) {
+                        state.log.text = text || '';
+                        state.log.file = name;
+                        renderLog();
+                    }).catch(function (e) { $('#lgInfo').textContent = 'Could not read ' + name + ': ' + e.message; });
+                }
+
+                // Jellyfin lines: "[2026-12-06 22:00:00.000 +00:00] [INF] [12] WhisperSubs.Controller.SubtitleManager: message"
+                // Lines that don't start with "[" (stack traces) belong to the entry above them.
+                var LINE = /^\[([^\]]+)\] \[(\w{3})\] \[[^\]]*\] ([^:]+): ([\s\S]*)$/;
+                function renderLog() {
+                    var all = $('#lgAll').checked, level = $('#lgLevel').value, q = ($('#lgSearch').value || '').toLowerCase();
+                    var lines = state.log.text.split(/\r?\n/), entries = [], cur = null;
+                    lines.forEach(function (line) {
+                        var m = LINE.exec(line);
+                        if (m) { cur = { ts: m[1], lvl: m[2].toUpperCase(), src: m[3], msg: m[4], cont: [] }; entries.push(cur); }
+                        else if (cur && line.trim()) cur.cont.push(line);
+                    });
+                    var shown = entries.filter(function (e) {
+                        if (!all && e.src.indexOf('WhisperSubs') !== 0) return false;
+                        if (level === 'err' && e.lvl !== 'ERR' && e.lvl !== 'FTL') return false;
+                        if (level === 'wrn' && e.lvl !== 'WRN' && e.lvl !== 'ERR' && e.lvl !== 'FTL') return false;
+                        if (q && (e.msg + ' ' + e.src + ' ' + e.cont.join(' ')).toLowerCase().indexOf(q) < 0) return false;
+                        return true;
+                    });
+                    var LIMIT = 1500, cut = shown.length > LIMIT;
+                    if (cut) shown = shown.slice(shown.length - LIMIT);
+                    var body = $('#lgBody');
+                    var atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+                    var frag = document.createDocumentFragment();
+                    shown.forEach(function (e) {
+                        var cls = (e.lvl === 'ERR' || e.lvl === 'FTL') ? 'l-err' : e.lvl === 'WRN' ? 'l-wrn' : '';
+                        var div = el('div', { cls: cls });
+                        div.appendChild(el('span', { cls: 'l-ts', text: e.ts.replace(/\.\d+/, '').replace(/ [+-]\d\d:\d\d$/, '') + ' ' }));
+                        if (cls) div.appendChild(el('span', { text: e.lvl + ' ' }));
+                        div.appendChild(el('span', { cls: 'l-src', text: e.src.replace(/^WhisperSubs\.(\w+\.)*/, '') + ': ' }));
+                        div.appendChild(document.createTextNode(e.msg));
+                        e.cont.slice(0, 40).forEach(function (c) { div.appendChild(el('span', { cls: 'l-cont', text: c })); });
+                        frag.appendChild(div);
+                    });
+                    body.innerHTML = '';
+                    body.appendChild(frag);
+                    if (!shown.length) body.appendChild(el('div', { cls: 'ws-empty', text: all ? 'No lines match.' : 'No WhisperSubs lines in this file yet.' }));
+                    $('#lgInfo').textContent = state.log.file + ' · ' + shown.length + ' line(s)' + (cut ? ' (latest ' + LIMIT + ')' : '') + ' · updated ' + new Date().toLocaleTimeString();
+                    if (atBottom || !body.dataset.scrolled) { body.scrollTop = body.scrollHeight; body.dataset.scrolled = '1'; }
+                }
+
+                // ═════════════ SETTINGS ═════════════
+                function addCheck(kind, text) {
+                    var icon = el('span', { cls: kind === 'ok' ? 'ws-ok' : kind === 'warn' ? 'ws-warn' : kind === 'bad' ? 'ws-bad' : 'ws-dim', text: kind === 'ok' ? '✔' : kind === 'warn' ? '!' : kind === 'bad' ? '✖' : '…' });
+                    icon.style.flex = 'none';
+                    var span = el('span');
+                    String(text).split('`').forEach(function (part, i) { span.appendChild(i % 2 ? el('code', { text: part }) : document.createTextNode(part)); });
+                    $('#cfChecks').appendChild(el('li', null, [icon, span]));
+                }
+                function explain(p) {
+                    p = String(p);
+                    if (/Could not reach/i.test(p)) {
+                        if (/refused/i.test(p)) return p + ' Nothing is listening there. Check the port, and that akou publishes it with -p 8476:8476.';
+                        if (/15 s|timed out|timeout/i.test(p)) return p + ' Usually a firewall, or the wrong IP address.';
+                        if (/resolve|DNS/i.test(p)) return p + ' Jellyfin can\'t look up that name. Try the IP address.';
+                    }
+                    return p;
+                }
+                function runTest() {
+                    var url = cleanUrl($('#cfAkouUrl').value), key = ($('#cfAkouKey').value || '').trim();
+                    $('#cfAkouUrl').value = url;
+                    $('#cfChecks').innerHTML = '';
+                    if (!url) { addCheck('bad', 'Enter the akou server address first.'); return; }
+                    addCheck('', 'Testing ' + url + '…');
+                    var btn = $('#cfTest'); btn.disabled = true;
+                    req('POST', 'Plugins/WhisperSubs/Setup/TestAkou', { url: url, key: key }).then(function (r) {
+                        r = r || {};
+                        $('#cfChecks').innerHTML = '';
+                        if (!key) addCheck('warn', 'No API key entered.');
+                        if (r.version) addCheck('ok', 'Reached akou ' + r.version + '.');
+                        if (r.bestAvailable) addCheck('ok', 'The "best" model (Qwen3-ASR) is installed.');
+                        (r.problems || []).forEach(function (p) {
+                            addCheck('bad', /best preset/i.test(p) ? 'The "best" model is missing. On the akou machine, run `docker exec akou akou models pull best`' : explain(p));
+                        });
+                        if (r.ok) {
+                            addCheck('ok', 'The key is accepted and can submit jobs.');
+                            addCheck(r.translates ? 'ok' : 'warn', r.translates ? 'It can make English translations.' : 'This akou version can\'t translate into English.');
+                            addCheck('ok', 'All good. Press Save.');
+                        }
+                        state.akouTranslates = r.ok ? !!r.translates : state.akouTranslates;
+                        refreshNotes();
+                    }).catch(function (e) {
+                        $('#cfChecks').innerHTML = '';
+                        addCheck('bad', 'The test request failed (' + e.message + ').');
+                    }).then(function () { btn.disabled = false; });
+                }
+                function refreshNotes() {
+                    var mode = parseInt($('#cfMode').value, 10) || 0, only = $('#cfAkouOnly').checked, msg = '';
+                    if (only && mode === 1) msg = 'akou can\'t make forced subtitles, so with "Only use akou" on, this makes nothing.';
+                    else if (only && mode === 2) msg = 'akou can\'t make forced subtitles, so with "Only use akou" on, this works the same as Full.';
+                    else if (only && mode === 3 && state.akouTranslates === false) msg = 'Your akou can\'t translate, so this makes nothing.';
+                    $('#cfModeNote').textContent = msg;
+                    $('#cfModeNote').style.display = msg ? '' : 'none';
+                    $('#cfTranslateWrap').style.display = mode === 3 ? 'none' : '';
+                    var lang = $('#cfLang').value;
+                    $('#cfLangNote').textContent = lang === 'auto'
+                        ? 'Auto reads each audio track\'s language tag. Untagged tracks are sent to akou for a language check (up to four 30-second clips), which is slow on a CPU. If most of your media is in one language, pick it here.'
+                        : 'Titles whose audio is tagged with a language use that tag. Untagged audio is treated as ' + $('#cfLang').selectedOptions[0].textContent + ', with no language check.';
+                }
+
+                function loadLibraries(enabled) {
+                    req('GET', 'Plugins/WhisperSubs/Libraries').then(function (libs) {
+                        var box = $('#cfLibs'); box.innerHTML = '';
+                        (libs || []).forEach(function (lib) {
+                            var id = lib.Id || lib.id;
+                            var cb = el('input', { type: 'checkbox', cls: 'cfLib', value: id });
+                            cb.checked = enabled.indexOf(id) >= 0;
+                            box.appendChild(el('div', { cls: 'ws-field ws-check', style: 'margin:0.2em 0' }, [el('label', null, [cb, el('span', { text: lib.Name || lib.name })])]));
+                        });
+                        if (!(libs || []).length) box.textContent = 'No libraries found.';
+                    }).catch(function (e) { $('#cfLibs').textContent = 'Could not load libraries: ' + e.message; });
+                }
+
+                function fillForm(cfg) {
+                    var row = akouRow(cfg, false);
+                    $('#cfAkouUrl').value = row ? (row.ApiUrl || '') : '';
+                    $('#cfAkouKey').value = row ? (row.ApiKey || '') : '';
+                    $('#cfAkouOnly').checked = cfg.EnableLocalWorker === false;
+                    var ls = $('#cfLang'); ls.innerHTML = '';
+                    var cur = cfg.DefaultLanguage || 'auto';
+                    LANGS.forEach(function (l) { ls.appendChild(el('option', { value: l[0], text: l[1] })); });
+                    if (!LANGS.some(function (l) { return l[0] === cur; })) ls.appendChild(el('option', { value: cur, text: cur }));
+                    ls.value = cur;
+                    $('#cfMode').value = String(cfg.SubtitleMode != null ? cfg.SubtitleMode : 0);
+                    $('#cfTranslate').checked = !!cfg.EnableTranslation;
+                    $('#cfAuto').checked = !!cfg.EnableAutoGeneration;
+                    $('#cfSkip').checked = cfg.SkipIfSubtitleExists !== false;
+                    $('#cfPause').checked = !!cfg.PauseOnPlayback;
+                    loadLibraries(cfg.EnabledLibraries || []);
+
+                    $$('[data-k]').forEach(function (input) {
+                        var f = fieldDef(input.getAttribute('data-k')), v = getKey(cfg, f.k);
+                        if (f.t === 'bool') input.checked = !!v;
+                        else if (f.t === 'select') {
+                            // Enums may come back as numbers; options are listed in enum order.
+                            if (typeof v === 'number' && f.o[v]) v = f.o[v][0];
+                            input.value = v == null ? f.o[0][0] : String(v);
+                            if (input.value !== String(v == null ? f.o[0][0] : v)) input.value = f.o[0][0];
+                        }
+                        else if (f.t === 'list') input.value = (v || []).join(', ');
+                        else if (f.blank !== undefined && (v == null || v === f.blank)) input.value = '';
+                        else input.value = v == null ? (f.def != null ? f.def : '') : v;
+                    });
+                    refreshNotes();
+                    setDirty(false);
+                }
+
+                function readForm(cfg) {
+                    var url = cleanUrl($('#cfAkouUrl').value), key = ($('#cfAkouKey').value || '').trim();
+                    var row = akouRow(cfg, !!url);
+                    if (url) { row.ApiUrl = url; row.ApiKey = key; row.Enabled = true; row.Dialect = 'akou'; if (!(row.MaxConcurrency >= 1)) row.MaxConcurrency = 1; }
+                    else if (row) row.Enabled = false;
+                    cfg.EnableLocalWorker = !$('#cfAkouOnly').checked;
+                    cfg.SubtitleMode = parseInt($('#cfMode').value, 10) || 0;
+                    cfg.DefaultLanguage = $('#cfLang').value || 'auto';
+                    cfg.EnableTranslation = cfg.SubtitleMode !== 3 && $('#cfTranslate').checked;
+                    cfg.EnableAutoGeneration = $('#cfAuto').checked;
+                    cfg.SkipIfSubtitleExists = $('#cfSkip').checked;
+                    cfg.PauseOnPlayback = $('#cfPause').checked;
+                    cfg.EnabledLibraries = $$('.cfLib').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+
+                    $$('[data-k]').forEach(function (input) {
+                        var f = fieldDef(input.getAttribute('data-k'));
+                        if (f.k.indexOf('@akou.') === 0 && !akouRow(cfg, false)) return; // no akou row: nothing to tune
+                        var v;
+                        if (f.t === 'bool') v = input.checked;
+                        else if (f.t === 'select') v = input.value;
+                        else if (f.t === 'list') v = input.value.split(/[\s,;]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
+                        else if (f.t === 'text') v = input.value.trim() || (f.def != null ? f.def : '');
+                        else {
+                            var raw = String(input.value).trim();
+                            if (raw === '') v = f.blank !== undefined ? f.blank : (f.def != null ? f.def : 0);
+                            else {
+                                v = f.t === 'int' ? parseInt(raw, 10) : parseFloat(raw);
+                                if (isNaN(v)) v = f.blank !== undefined ? f.blank : f.def;
+                                else { if (f.min != null && v < f.min) v = f.min; if (f.max != null && v > f.max) v = f.max; }
+                            }
+                        }
+                        setKey(cfg, f.k, v);
+                    });
+                }
+
+                function load() {
+                    return ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
+                        state.cfg = cfg; state.loaded = true;
+                        fillForm(cfg);
+                    }).catch(function (e) { Dashboard.alert('Could not load WhisperSubs settings: ' + e); });
+                }
+
+                function save() {
+                    Dashboard.showLoadingMsg();
+                    // Read fresh so anything changed on the classic page meanwhile is kept.
+                    return ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
+                        readForm(cfg);
+                        return ApiClient.updatePluginConfiguration(PLUGIN_ID, cfg).then(function (result) {
+                            state.cfg = cfg;
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                            setDirty(false);
+                            $('#wsDirty').textContent = 'Saved ' + new Date().toLocaleTimeString();
+                            return req('POST', 'Plugins/WhisperSubs/Workers/Reload').catch(function () { });
+                        });
+                    }).catch(function (e) {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert('Saving failed: ' + (e && e.message ? e.message : e));
+                    });
+                }
+                function setDirty(d) {
+                    state.dirty = d;
+                    $('#wsDirty').textContent = d ? 'Unsaved changes' : $('#wsDirty').textContent;
+                    $('#wsDirty').className = 'ws-dirty' + (d ? ' ws-warn' : '');
+                }
+
+                // ═════════════ Wiring ═════════════
+                buildAdvancedTabs();
+                $('#wsTabs').addEventListener('click', function (e) {
+                    var b = e.target.closest('.ws-tabbtn');
+                    if (b) showTab(b.getAttribute('data-tab'));
+                });
+                $('#wsAdvToggle').addEventListener('click', function () { setAdvanced(!state.adv); });
+                $('#stRun').addEventListener('click', function () {
+                    req('POST', 'Plugins/WhisperSubs/RunTask').then(function () { pollStatus(); }).catch(function (e) { Dashboard.alert('Could not start: ' + e.message); });
+                });
+                $('#cfTest').addEventListener('click', runTest);
+                $('#cfShowKey').addEventListener('change', function () { $('#cfAkouKey').type = this.checked ? 'text' : 'password'; });
+                $('#cfAkouUrl').addEventListener('blur', function () { this.value = cleanUrl(this.value); });
+                ['#cfMode', '#cfAkouOnly', '#cfLang'].forEach(function (s) { $(s).addEventListener('change', refreshNotes); });
+                $('#wsSave').addEventListener('click', save);
+                ['input', 'change'].forEach(function (t) {
+                    view.addEventListener(t, function (e) {
+                        if (state.loaded && e.target.closest && e.target.closest('section[data-tab="settings"], #wsAdvSections') && !e.target.closest('.ws-logbar')) setDirty(true);
+                    });
+                });
+                view.addEventListener('click', function (e) {
+                    var b = e.target.closest && e.target.closest('[data-action="clearSkip"]');
+                    if (!b) return;
+                    req('POST', 'Plugins/WhisperSubs/Setup/ClearSkipCache').then(function () { Dashboard.alert('Done. The next daily run re-checks every title.'); })
+                        .catch(function (err) { Dashboard.alert('Failed: ' + err.message); });
+                });
+                ['#lgLevel', '#lgAll'].forEach(function (s) { $(s).addEventListener('change', renderLog); });
+                $('#lgSearch').addEventListener('input', renderLog);
+                $('#lgFile').addEventListener('change', function () { delete $('#lgBody').dataset.scrolled; loadLog(false); });
+                $('#lgRefresh').addEventListener('click', function () { loadLog(false); });
+
+                var lastShow = 0;
+                function onShow() {
+                    if (Date.now() - lastShow < 1000) return;
+                    lastShow = Date.now();
+                    setAdvanced(state.adv);
+                    load();
+                    var tab = 'status';
+                    try { tab = sessionStorage.getItem('whisperSubs.tab') || 'status'; } catch (e) { }
+                    if (fieldTabIsAdv(tab) && !state.adv) tab = 'status';
+                    showTab(tab);
+                }
+                view.addEventListener('viewshow', onShow);
+                view.addEventListener('pageshow', onShow);
+                view.addEventListener('viewhide', stopTimers);
+                view.addEventListener('pagehide', stopTimers);
+            })();
+        </script>
+    </div>
+</body>
+</html>

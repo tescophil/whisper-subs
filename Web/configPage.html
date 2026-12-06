@@ -1750,7 +1750,7 @@
                                         WhisperSubsConfig.loadEngine();
                                         ApiClient.getPluginConfiguration(WhisperSubsConfig.pluginId).then(function (config) {
                                             if (config) {
-                                                var page = document.querySelector('[data-role="page"]');
+                                                var page = document.querySelector('[data-name="whisperSubsConfigurationPage"]');
                                                 page.querySelector('#txtWhisperBinaryPath').value = config.WhisperBinaryPath || '';
                                                 page.querySelector('#txtWhisperModelPath').value = config.WhisperModelPath || '';
                                             }
@@ -3220,7 +3220,7 @@
                             container.appendChild(WhisperSubsConfig.buildWorkerRow(w));
                         });
                     }
-                    WhisperSubsConfig.updateWorkerDuplicateWarning(document.querySelector('[data-role="page"]'));
+                    WhisperSubsConfig.updateWorkerDuplicateWarning(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
                 },
 
                 // "Connect an akou server" (v4.17): a front for the first akou row under Workers. The URL
@@ -3324,7 +3324,7 @@
                     var container = document.querySelector('#workerRows');
                     if (!container) return;
                     container.appendChild(WhisperSubsConfig.buildWorkerRow(null));
-                    WhisperSubsConfig.updateWorkerDuplicateWarning(document.querySelector('[data-role="page"]'));
+                    WhisperSubsConfig.updateWorkerDuplicateWarning(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
                 },
 
                 // Normalizes an endpoint URL for client-side duplicate-endpoint detection, mirroring
@@ -3356,7 +3356,7 @@
                 // (advisory, non-blocking) when 2+ ENABLED worker rows resolve to the same endpoint, since
                 // a single whisper-server handles one request at a time. Rendered via textContent only.
                 updateWorkerDuplicateWarning: function (page) {
-                    page = page || document.querySelector('[data-role="page"]');
+                    page = page || document.querySelector('[data-name="whisperSubsConfigurationPage"]');
                     if (!page) return;
                     var warning = page.querySelector('#workerDuplicateWarning');
                     if (!warning) return;
@@ -4181,10 +4181,10 @@
 
             document.querySelector('#selectSubtitleMode').addEventListener('change', updateTranslationVisibility);
             document.querySelector('#selDetectionModel').addEventListener('change', function () {
-                WhisperSubsConfig.toggleDetectionModelPath(document.querySelector('[data-role="page"]') || document);
+                WhisperSubsConfig.toggleDetectionModelPath(document.querySelector('[data-name="whisperSubsConfigurationPage"]') || document);
             });
 
-            document.querySelector('[data-role="page"]').addEventListener('pageshow', function () {
+            document.querySelector('[data-name="whisperSubsConfigurationPage"]').addEventListener('pageshow', function () {
                 WhisperSubsConfig._roformerPageActive = true;
                 WhisperSubsConfig._roformerPageGeneration = (WhisperSubsConfig._roformerPageGeneration || 0) + 1;
                 WhisperSubsConfig.loadConfiguration(this);
@@ -4207,7 +4207,7 @@
                     .catch(function () {});
             });
 
-            document.querySelector('[data-role="page"]').addEventListener('pagehide', function () {
+            document.querySelector('[data-name="whisperSubsConfigurationPage"]').addEventListener('pagehide', function () {
                 WhisperSubsConfig._roformerPageActive = false;
                 WhisperSubsConfig._roformerPageGeneration = (WhisperSubsConfig._roformerPageGeneration || 0) + 1;
                 WhisperSubsConfig.stopRoformerProgressPolling();
@@ -4283,26 +4283,26 @@
             });
 
             document.querySelector('#txtSubtitleLabel').addEventListener('input', function () {
-                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-role="page"]'));
+                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
             });
 
             document.querySelector('#txtSubtitleFilenameTemplate').addEventListener('input', function () {
-                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-role="page"]'));
+                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
             });
 
             document.querySelector('#btnPresetBrandFirst').addEventListener('click', function () {
                 document.querySelector('#txtSubtitleFilenameTemplate').value = '{name}.{lang}.{label}{.type}';
-                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-role="page"]'));
+                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
             });
 
             document.querySelector('#btnPresetLabelAtEnd').addEventListener('click', function () {
                 document.querySelector('#txtSubtitleFilenameTemplate').value = '{name}.{lang}{.type}.{label}';
-                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-role="page"]'));
+                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
             });
 
             document.querySelector('#btnPresetKeepGenerated').addEventListener('click', function () {
                 document.querySelector('#txtSubtitleFilenameTemplate').value = '{name}.{lang}{.type}.{label}.generated';
-                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-role="page"]'));
+                WhisperSubsConfig.updateSubtitleNamingPreview(document.querySelector('[data-name="whisperSubsConfigurationPage"]'));
             });
 
             document.querySelector('#btnClearSkipCache').addEventListener('click', function () {

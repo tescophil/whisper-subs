@@ -11,6 +11,8 @@
   <a href="https://owndata.club/projects/jellyfin/"><img src="https://owndata.club/assets/badge/member.svg" alt="Member of OwnDataClub"></a>
 </p>
 
+> **This fork** ([tescophil/whisper-subs](https://github.com/tescophil/whisper-subs)) replaces the settings page with a simpler one: **Status**, **Log** and **Settings** tabs, with every other setting under **Show advanced**. The original page is still there as "Open the classic settings page" (Local engine tab). To install, add this repository in Jellyfin under **Dashboard > Plugins > Repositories**: `https://raw.githubusercontent.com/tescophil/whisper-subs/main/manifest.json`
+
 **WhisperSubs** is a Jellyfin plugin that writes subtitles for the titles in your library that have none, by transcribing their audio with local AI models. Download providers such as OpenSubtitles only serve what someone has uploaded, and Bazarr's Whisper path needs a second service running beside it; WhisperSubs runs inside Jellyfin and makes the subtitle from the audio, in the audio's own language, and can translate it into English or, from English audio, into 24 more languages. Transcription runs on hardware you control: an [akou](https://github.com/GeiserX/akou) server next to Jellyfin by default, or this Jellyfin server itself, plus any workers you add, and your media never reaches a third-party cloud unless you deliberately configure one.
 
 <p align="center"><img src="docs/images/screenshots/playback.jpg" alt="Tears of Steel playing in Jellyfin with the subtitle track WhisperSubs made from its audio" width="880"></p>

@@ -1,0 +1,109 @@
+name: Build and release
+
+# Every push to main builds and tests the plugin. When <Version> in WhisperSubs.csproj has no
+# release yet, it also publishes WhisperSubs_<version>.zip as a GitHub release and adds it to
+# manifest.json, the plugin repository Jellyfin reads:
+#   https://raw.githubusercontent.com/<owner>/whisper-subs/main/manifest.json
+# To ship a change: bump <Version> and push.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'manifest.json'
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Browser JavaScript parses
+        run: node scripts/check-web-js.mjs
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build
+        run: dotnet build WhisperSubs.csproj --configuration Release
+
+      - name: Test
+        run: dotnet test WhisperSubs.Tests/WhisperSubs.Tests.csproj --configuration Release --verbosity minimal
+
+      - name: Version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP '(?<=<Version>)[^<]+' WhisperSubs.csproj)
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "::error::Bad version $VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists: build and tests only."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package
+        if: steps.v.outputs.release == 'true'
+        id: pkg
+        run: |
+          VERSION="${{ steps.v.outputs.version }}"
+          mkdir -p release
+          cp bin/Release/net9.0/WhisperSubs.dll release/
+          jq -n --arg version "$VERSION" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg owner "${GITHUB_REPOSITORY_OWNER}" '{
+              category: "Subtitles",
+              changelog: "",
+              description: "Subtitles for your library from an akou server or local Whisper.",
+              guid: "97124bd9-c8cd-4a53-a213-e593aa3fef52",
+              name: "WhisperSubs",
+              overview: "WhisperSubs with a simpler Status / Log / Settings page.",
+              owner: $owner,
+              targetAbi: "10.11.0.0",
+              timestamp: $ts,
+              version: $version,
+              status: "Active",
+              autoUpdate: true,
+              imagePath: "",
+              assemblies: ["WhisperSubs.dll"]
+            }' > release/meta.json
+          ZIP="WhisperSubs_${VERSION}.zip"
+          (cd release && zip -r "../$ZIP" .)
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(md5sum "$ZIP" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.v.outputs.version }}" "${{ steps.pkg.outputs.zip }}" \
+            --title "WhisperSubs ${{ steps.v.outputs.version }}" --generate-notes
+
+      - name: Add to manifest.json
+        if: steps.v.outputs.release == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          python3 scripts/update_manifest.py "${{ steps.v.outputs.version }}" "${{ steps.pkg.outputs.zip }}" \
+            "${{ steps.pkg.outputs.checksum }}" "$GITHUB_REPOSITORY"
+          git add manifest.json
+          git commit -m "manifest: add ${{ steps.v.outputs.version }}"
+          git push origin main

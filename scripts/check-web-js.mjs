@@ -22,7 +22,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT_FILES = ['Web/whisperSubs.js'];
 
 /** Files whose inline <script> blocks are extracted and parsed. */
-const HTML_FILES = ['Web/configPage.html'];
+const HTML_FILES = ['Web/configPage.html', 'Web/simpleConfigPage.html'];
 
 const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
 
