@@ -619,8 +619,8 @@ namespace WhisperSubs.Api
 
         /// <summary>
         /// whisper-subs jobs the saved akou server is running or holding that this Jellyfin is not waiting on:
-        /// left behind by a restart, so their results would be thrown away. Jobs under two minutes old are left
-        /// out, so one being submitted at this moment is never mistaken for a leftover.
+        /// left behind by a restart, so their results would be thrown away. A job that may belong to an upload
+        /// still in flight is left out, so one being submitted at this moment is never mistaken for a leftover.
         /// </summary>
         [HttpGet("Setup/AkouOrphans")]
         public async Task<ActionResult> GetAkouOrphans()
@@ -708,9 +708,15 @@ namespace WhisperSubs.Api
                         var created = Str("created_at");
                         if (string.IsNullOrEmpty(id) || !title.StartsWith("whisper-subs", StringComparison.OrdinalIgnoreCase)) continue;
                         if (Providers.RemoteWhisperProvider.ActiveAkouJobs.ContainsKey(id)) continue;
-                        if (DateTime.TryParse(created, System.Globalization.CultureInfo.InvariantCulture,
-                                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
-                            && DateTime.UtcNow - at < TimeSpan.FromMinutes(2)) continue;
+                        // A job made before this Jellyfin started is always a leftover. A later one is held back
+                        // only while an upload is in flight: it may be that upload's, whose id is not known yet.
+                        var hasTime = DateTime.TryParse(created, System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at);
+                        if (!hasTime || at >= Providers.RemoteWhisperProvider.ProcessStartedUtc)
+                        {
+                            var pending = Providers.RemoteWhisperProvider.PendingAkouSubmits.Values;
+                            if (!hasTime ? pending.Count > 0 : pending.Any(started => at >= started - TimeSpan.FromSeconds(30))) continue;
+                        }
                         orphans.Add(new AkouOrphan(id, Str("status") ?? status, created));
                     }
                 }

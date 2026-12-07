@@ -1216,6 +1216,15 @@ namespace WhisperSubs.Providers
         /// or holds that is not in here was left behind (by a restart, say): the Status tab offers to stop it.
         /// </summary>
         internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ActiveAkouJobs = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Uploads in progress, by when each began: a job akou created after one of these began may be that
+        /// upload's, whose id is not known yet, so it is never called a leftover.
+        /// </summary>
+        internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> PendingAkouSubmits = new();
+
+        /// <summary>When this Jellyfin process started: every whisper-subs job akou created before it is a leftover.</summary>
+        internal static readonly DateTime ProcessStartedUtc = DateTime.UtcNow;
         private static readonly Regex AkouJobIdRegex = new("^[A-Za-z0-9_-]{1,128}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -1678,6 +1687,7 @@ namespace WhisperSubs.Providers
         {
             var submittedAt = DateTime.UtcNow;
             DateTime? startedAt = null;
+            var pendingSubmit = Guid.NewGuid();
             using var turn = await TakeTurnAsync(cancellationToken).ConfigureAwait(false);
             var deadline = TranscriptionTimeout.Compute(sourceAudioBytes, _realtimeFactor, _minTimeoutSeconds, _maxTimeoutHours);
             var queuedCap = AkouQueuedCap(_maxTimeoutHours, deadline);
@@ -1688,6 +1698,7 @@ namespace WhisperSubs.Providers
             string? jobId = null;
             try
             {
+                PendingAkouSubmits[pendingSubmit] = submittedAt;
                 using (var content = new MultipartFormDataContent())
                 {
                     var fileContent = new StreamContent(File.OpenRead(uploadPath));
@@ -1701,6 +1712,7 @@ namespace WhisperSubs.Providers
                     jobId = ParseAkouJob(await SendForBodyAsync(submit, MaxAkouJobBytes, timeoutCts.Token).ConfigureAwait(false)).Id;
                     ActiveAkouJobs[jobId] = 0;
                 }
+                PendingAkouSubmits.TryRemove(pendingSubmit, out _);
                 PluginEvents.Add(PluginEvents.Kind.Sent, audioSeconds > 0
                     ? $"Sent {PluginEvents.Clock(audioSeconds)} of audio ({PluginEvents.Size(uploadBytes)}) to akou for {purpose}"
                     : $"Sent audio to akou for {purpose}");
@@ -1753,6 +1765,7 @@ namespace WhisperSubs.Providers
             }
             finally
             {
+                PendingAkouSubmits.TryRemove(pendingSubmit, out _);
                 if (jobId != null)
                 {
                     await DeleteAkouJobAsync(jobsEndpoint + "/" + jobId).ConfigureAwait(false);

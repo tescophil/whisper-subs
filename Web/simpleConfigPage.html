@@ -505,7 +505,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     if (id === 'status') {
                         pollStatus(); checkServer();
                         state.timers.status = setInterval(pollStatus, 3000);
-                        state.timers.orphans = setInterval(function () { if (engine() === 'remote') checkOrphans(); }, 30000);
+                        state.timers.orphans = setInterval(function () { if (engine() === 'remote') checkOrphans(); }, 10000);
                     }
                     if (id === 'log') startLogTab();
                 }
@@ -1040,6 +1040,9 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         Dashboard.alert(r && r.error
                             ? 'Stopped ' + (r.stopped || 0) + '. Some could not be stopped: ' + r.error
                             : 'Stopped ' + ((r && r.stopped) || 0) + ' leftover job(s) on akou.');
+                        // akou may start a waiting leftover as soon as the running one stops: look again shortly.
+                        setTimeout(checkOrphans, 3000);
+                        setTimeout(checkOrphans, 10000);
                         return checkOrphans();
                     }).catch(function (e) { Dashboard.alert('Could not stop them: ' + e.message); })
                       .then(function () { btn.disabled = false; });
