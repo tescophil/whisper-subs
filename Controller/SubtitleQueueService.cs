@@ -413,11 +413,47 @@ namespace WhisperSubs.Controller
         /// is <see cref="PriorityCount"/>. (v4.0.)
         /// </summary>
         [ExcludeFromCodeCoverage(Justification = "Reads BaseItem.Name off queued items; the lane ordering it projects is unit-tested in PriorityLanesTests")]
-        public IReadOnlyList<(string Name, PriorityTier Tier, string Language, string? Target)> PendingItems(int max = 200)
+        public IReadOnlyList<(string Key, string Name, PriorityTier Tier, string Language, string? Target)> PendingItems(int max = 200)
             => _lanes.Snapshot()
                      .Take(max < 0 ? 0 : max)
-                     .Select(e => (MediaItemResolver.DisplayName(e.Value.Item), (PriorityTier)e.Tier, e.Value.Language, e.Value.Target))
+                     .Select(e => (e.Key, MediaItemResolver.DisplayName(e.Value.Item), (PriorityTier)e.Tier, e.Value.Language, e.Value.Target))
                      .ToList();
+
+        /// <summary>
+        /// Takes one waiting entry out of the queue (the status page's remove button). A title already being
+        /// worked on is not in the queue any more, so it can't be removed here. Returns its name, or null when
+        /// the key is not waiting.
+        /// </summary>
+        [ExcludeFromCodeCoverage(Justification = "Reads BaseItem names and persists the queue")]
+        public string? RemoveQueued(string key)
+        {
+            lock (_dispatchGate)
+            {
+                var entry = _lanes.Snapshot().FirstOrDefault(e => e.Key == key);
+                if (entry.Value == null || !_lanes.Remove(key)) return null;
+                entry.Value.Completion?.TrySetCanceled();
+                PersistQueue();
+                return MediaItemResolver.DisplayName(entry.Value.Item);
+            }
+        }
+
+        /// <summary>Empties the queue of everything waiting. Work already running carries on. Returns how many.</summary>
+        [ExcludeFromCodeCoverage(Justification = "Persists the queue")]
+        public int ClearQueued()
+        {
+            lock (_dispatchGate)
+            {
+                var removed = 0;
+                foreach (var entry in _lanes.Snapshot())
+                {
+                    if (!_lanes.Remove(entry.Key)) continue;
+                    entry.Value.Completion?.TrySetCanceled();
+                    removed++;
+                }
+                if (removed > 0) PersistQueue();
+                return removed;
+            }
+        }
 
         /// <summary>
         /// For the item page's "Subtitles requested" note: how many of <paramref name="itemIds"/> wait in the

@@ -80,6 +80,8 @@
             .ws-engine small { display: block; opacity: 0.65; margin-top: 0.15em; }
             @media (max-width: 600px) { .ws-engines { grid-template-columns: 1fr; } }
             .ws-server { margin-top: 1.1em; padding-top: 0.9em; border-top: 1px solid rgba(255,255,255,0.08); font-size: 0.9em; opacity: 0.85; }
+.ws-x { background: none; border: 1px solid rgba(255,255,255,0.15); color: inherit; opacity: 0.6; border-radius: 4px; width: 1.9em; height: 1.9em; cursor: pointer; font: inherit; line-height: 1; }
+            .ws-x:hover { opacity: 1; border-color: #E05555; color: #E05555; }
             /* save bar */
             .ws-savebar { position: sticky; bottom: 0; padding: 0.9em 0; display: flex; gap: 0.6em; align-items: center; background: linear-gradient(transparent, rgba(16,16,16,0.95) 30%); }
             .ws-savebar .ws-dirty { font-size: 0.85em; opacity: 0.75; }
@@ -122,8 +124,11 @@
                     </div>
 
                     <div class="ws-card">
-                        <h2>Up next</h2>
-                        <table class="ws-table"><thead><tr><th>Title</th><th>Language</th><th>Priority</th></tr></thead><tbody id="stPending"></tbody></table>
+                        <div class="ws-row" style="justify-content:space-between; margin-bottom:0.5em;">
+                            <h2 style="margin:0;">Up next</h2>
+                            <button is="emby-button" type="button" class="raised" id="stClear" style="display:none;"><span>Clear queue</span></button>
+                        </div>
+                        <table class="ws-table"><thead><tr><th>Title</th><th>Language</th><th>Priority</th><th></th></tr></thead><tbody id="stPending"></tbody></table>
                     </div>
 
                     <div class="ws-card" id="stRequestsCard" style="display:none;">
@@ -584,9 +589,18 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         var pb = $('#stPending'); pb.innerHTML = '';
                         (q.pending || []).forEach(function (p) {
                             var lang = p.target ? ('→ ' + p.target) : (p.language || 'auto');
-                            pb.appendChild(el('tr', null, [el('td', { text: p.name }), el('td', { text: lang }), el('td', null, [el('span', { cls: 'ws-pill', text: p.tier })])]));
+                            var rm = el('button', { type: 'button', cls: 'ws-x', title: 'Remove from the queue', 'aria-label': 'Remove ' + p.name + ' from the queue', text: '✕' });
+                            rm.addEventListener('click', function () {
+                                rm.disabled = true;
+                                req('POST', 'Plugins/WhisperSubs/Queue/Remove?key=' + encodeURIComponent(p.key))
+                                    .catch(function () { /* already started or gone: the next refresh shows it */ })
+                                    .then(pollStatus);
+                            });
+                            pb.appendChild(el('tr', null, [el('td', { text: p.name }), el('td', { text: lang }),
+                                el('td', null, [el('span', { cls: 'ws-pill', text: p.tier })]), el('td', { style: 'text-align:right; width:2.5em;' }, [rm])]));
                         });
-                        if (!(q.pending || []).length) pb.appendChild(el('tr', null, [el('td', { colspan: '3', cls: 'ws-empty', text: q.taskTotal ? 'The daily task is going through the library title by title.' : 'Nothing queued.' })]));
+                        $('#stClear').style.display = (q.pending || []).length > 1 ? '' : 'none';
+                        if (!(q.pending || []).length) pb.appendChild(el('tr', null, [el('td', { colspan: '4', cls: 'ws-empty', text: q.taskTotal ? 'The daily task is going through the library title by title.' : 'Nothing queued.' })]));
 
                         if (q.pendingRequests > 0) loadRequests(); else $('#stRequestsCard').style.display = 'none';
                     }).catch(function (e) {
@@ -1047,6 +1061,20 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         .catch(function (err) { Dashboard.alert('Failed: ' + err.message); });
                 });
                 buildChips();
+                // Clear queue asks for a second click, so one stray click can't empty it.
+                var clearQueueArmed = 0;
+                $('#stClear').addEventListener('click', function () {
+                    var span = this.querySelector('span');
+                    if (Date.now() - clearQueueArmed > 4000) {
+                        clearQueueArmed = Date.now();
+                        span.textContent = 'Click again to clear';
+                        setTimeout(function () { if (Date.now() - clearQueueArmed >= 4000) span.textContent = 'Clear queue'; }, 4100);
+                        return;
+                    }
+                    clearQueueArmed = 0;
+                    span.textContent = 'Clear queue';
+                    req('POST', 'Plugins/WhisperSubs/Queue/Clear').then(pollStatus).catch(function (e) { Dashboard.alert('Could not clear the queue: ' + e.message); });
+                });
                 $('#stOrphansStop').addEventListener('click', function () {
                     var btn = this; btn.disabled = true;
                     req('POST', 'Plugins/WhisperSubs/Setup/AkouOrphans/Stop').then(function (r) {

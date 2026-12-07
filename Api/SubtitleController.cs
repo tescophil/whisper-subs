@@ -462,6 +462,7 @@ namespace WhisperSubs.Api
                 // Inbound: the items waiting, in the order they'll run (capped; the full total is `remaining`). (v4.0)
                 pending = queue.PendingItems().Select(p => new
                 {
+                    key = p.Key,
                     name = p.Name,
                     tier = p.Tier.ToString(),
                     language = p.Language,
@@ -479,6 +480,26 @@ namespace WhisperSubs.Api
                     current = w.CurrentItems
                 })
             });
+        }
+
+        /// <summary>Takes one waiting entry out of the queue, by the key the Queue endpoint lists.</summary>
+        [HttpPost("Queue/Remove")]
+        public ActionResult RemoveFromQueue([FromQuery] string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return BadRequest(new { error = "No queue entry given." });
+            var name = SubtitleQueueService.Instance.RemoveQueued(key);
+            if (name == null) return NotFound(new { error = "That entry is no longer waiting: it has started or finished." });
+            PluginEvents.Add(PluginEvents.Kind.Info, "Removed from the queue by hand", name);
+            return Ok(new { removed = 1 });
+        }
+
+        /// <summary>Empties the queue of everything waiting; running work carries on.</summary>
+        [HttpPost("Queue/Clear")]
+        public ActionResult ClearQueue()
+        {
+            var removed = SubtitleQueueService.Instance.ClearQueued();
+            if (removed > 0) PluginEvents.Add(PluginEvents.Kind.Info, $"Queue cleared by hand: {removed} waiting title(s) removed", string.Empty);
+            return Ok(new { removed });
         }
 
         /// <summary>The plugin's own event log for the Log tab: events after <paramref name="after"/>, oldest first.</summary>
