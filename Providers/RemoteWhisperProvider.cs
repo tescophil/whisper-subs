@@ -1239,12 +1239,18 @@ namespace WhisperSubs.Providers
                 var fields = translate
                     ? BuildAkouTranslateFields(language, _akou.Priority)
                     : BuildAkouJobFields(_model, language, _akou.Priority, _akou.Languages);
-                var body = await RunAkouJobAsync(uploadPath, effectiveCodec, sourceAudioBytes, fields, "?format=json", cancellationToken).ConfigureAwait(false);
+                var purpose = translate ? "an English translation" : $"transcription ({language})";
+                var body = await RunAkouJobAsync(uploadPath, effectiveCodec, sourceAudioBytes, fields, "?format=json", cancellationToken,
+                    purpose, SourceAudioDurationSeconds(sourceAudioBytes), uploadBytes).ConfigureAwait(false);
                 foreach (var warning in AkouWarnings(body))
                 {
                     _logger.LogInformation("akou: {Warning}", warning);
+                    PluginEvents.Add(PluginEvents.Kind.Warning, "akou: " + warning);
                 }
                 var srt = AkouTranscript(body, SourceAudioDurationSeconds(sourceAudioBytes), _wordCueMaxChars);
+                PluginEvents.Add(PluginEvents.Kind.Info, srt.Length == 0
+                    ? "akou heard no speech in this piece"
+                    : $"{WhisperProvider.CountSrtEntries(srt)} subtitle lines in this piece");
                 if (srt.Length == 0)
                 {
                     _logger.LogInformation("akou heard no speech in this audio; no cues");
@@ -1554,18 +1560,22 @@ namespace WhisperSubs.Providers
                     _logger.LogInformation("Asking akou for the language of slice {Slice} ({From:F0}-{To:F0}s) [priority={Priority}]",
                         slice + 1, from, from + AkouDetectionSliceSeconds, _akou.Priority);
                     var body = await RunAkouJobAsync(slicePath, RemoteUploadFormat.Normalize(null), bytes + WavSlice.HeaderBytes,
-                        fields, string.Empty, cancellationToken).ConfigureAwait(false);
+                        fields, string.Empty, cancellationToken,
+                        $"a language check (clip {slice + 1})", AkouDetectionSliceSeconds, bytes + WavSlice.HeaderBytes).ConfigureAwait(false);
                     var (language, noSpeech) = ParseAkouDetection(body);
                     var code = noSpeech ? null : Qwen3Provider.NormalizeLanguage(language);
                     if (code == null)
                     {
+                        PluginEvents.Add(PluginEvents.Kind.Info, $"Language check clip {slice + 1}: no speech");
                         _logger.LogInformation("akou heard no speech in slice {Slice}", slice + 1);
                         continue;
                     }
                     heard.Add(code);
+                    PluginEvents.Add(PluginEvents.Kind.Info, $"Language check clip {slice + 1}: {code}");
                     _logger.LogInformation("akou named {Language} for slice {Slice}", code, slice + 1);
                     if (AkouDetectionVerdict(heard, final: false) is { } agreed)
                     {
+                        PluginEvents.Add(PluginEvents.Kind.Info, $"Language is {agreed}");
                         _logger.LogInformation("akou named the language {Language}", agreed);
                         return (agreed, 1.0f);
                     }
@@ -1657,8 +1667,11 @@ namespace WhisperSubs.Providers
         /// <paramref name="resultQuery"/>, and delete it whatever happened. Waits for the row's request gate.
         /// </summary>
         private async Task<string> RunAkouJobAsync(string uploadPath, string codec, long sourceAudioBytes,
-            IReadOnlyList<(string Name, string Value)> fields, string resultQuery, CancellationToken cancellationToken)
+            IReadOnlyList<(string Name, string Value)> fields, string resultQuery, CancellationToken cancellationToken,
+            string purpose = "a job", double audioSeconds = 0, long uploadBytes = 0)
         {
+            var submittedAt = DateTime.UtcNow;
+            DateTime? startedAt = null;
             using var turn = await TakeTurnAsync(cancellationToken).ConfigureAwait(false);
             var deadline = TranscriptionTimeout.Compute(sourceAudioBytes, _realtimeFactor, _minTimeoutSeconds, _maxTimeoutHours);
             var queuedCap = AkouQueuedCap(_maxTimeoutHours, deadline);
@@ -1681,6 +1694,9 @@ namespace WhisperSubs.Providers
                     using var submit = new HttpRequestMessage(HttpMethod.Post, jobsEndpoint) { Content = content };
                     jobId = ParseAkouJob(await SendForBodyAsync(submit, MaxAkouJobBytes, timeoutCts.Token).ConfigureAwait(false)).Id;
                 }
+                PluginEvents.Add(PluginEvents.Kind.Sent, audioSeconds > 0
+                    ? $"Sent {PluginEvents.Clock(audioSeconds)} of audio ({PluginEvents.Size(uploadBytes)}) to akou for {purpose}"
+                    : $"Sent audio to akou for {purpose}");
 
                 var jobUrl = jobsEndpoint + "/" + jobId;
                 while (true)
@@ -1691,6 +1707,11 @@ namespace WhisperSubs.Providers
                     {
                         // From here the job runs: hold it to the realtime deadline, as any other worker.
                         started = true;
+                        startedAt = DateTime.UtcNow;
+                        if (startedAt.Value - submittedAt > TimeSpan.FromSeconds(20))
+                        {
+                            PluginEvents.Add(PluginEvents.Kind.Info, $"akou started it after {PluginEvents.Duration(startedAt.Value - submittedAt)} in its queue");
+                        }
                         timeoutCts.CancelAfter(deadline);
                     }
                     if (job.Status == "done") break;
@@ -1703,10 +1724,22 @@ namespace WhisperSubs.Providers
                 }
 
                 using var read = new HttpRequestMessage(HttpMethod.Get, jobUrl + "/result" + resultQuery);
-                return await SendForBodyAsync(read, MaxTranscriptionResponseBytes, timeoutCts.Token).ConfigureAwait(false);
+                var result = await SendForBodyAsync(read, MaxTranscriptionResponseBytes, timeoutCts.Token).ConfigureAwait(false);
+                var took = DateTime.UtcNow - (startedAt ?? submittedAt);
+                var speed = audioSeconds > 0 && took.TotalSeconds > 0 ? $", {took.TotalSeconds / audioSeconds:F1}× the audio length" : string.Empty;
+                PluginEvents.Add(PluginEvents.Kind.Received, $"Received {purpose} from akou ({PluginEvents.Size(System.Text.Encoding.UTF8.GetByteCount(result))}) after {PluginEvents.Duration(took)}{speed}");
+                return result;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                PluginEvents.Add(PluginEvents.Kind.Failed, $"akou {purpose} failed: {ex.Message}");
+                throw;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                PluginEvents.Add(PluginEvents.Kind.Failed, started
+                    ? $"akou took too long over {purpose}; gave up after {PluginEvents.Duration(deadline)}"
+                    : $"akou never started {purpose}; gave up after waiting {PluginEvents.Duration(queuedCap)} in its queue");
                 throw new TimeoutException(started
                     ? $"akou job exceeded its {deadline.TotalSeconds:F0}s deadline once it started (server slow or unreachable): {UpstreamErrorSanitizer.SanitizeEndpoint(jobsEndpoint)}"
                     : $"akou job waited {queuedCap.TotalHours:F1}h without starting (server busy with other clients, or unreachable): {UpstreamErrorSanitizer.SanitizeEndpoint(jobsEndpoint)}");

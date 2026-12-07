@@ -60,6 +60,7 @@ namespace WhisperSubs
             _logger = logger;
             _loggerFactory = loggerFactory;
             Instance = this;
+            WhisperSubs.Controller.PluginEvents.Init(DataFolderPath);
 
             // Hot-add workers to the LIVE pool when the admin saves a Workers-config change, so a newly-added
             // worker joins mid-backlog without a Jellyfin restart (whisper-subs-9gq). BasePlugin raises

@@ -292,6 +292,11 @@ namespace WhisperSubs.Api
                     else skipped++;
                 }
 
+                PluginEvents.Add(PluginEvents.Kind.Request,
+                    children.Count == 1
+                        ? (queued > 0 ? "Generate Subtitles pressed" : "Generate Subtitles pressed: already queued or in progress")
+                        : $"Generate Subtitles pressed: {queued} title(s) queued" + (skipped > 0 ? $", {skipped} already queued or in progress" : string.Empty),
+                    MediaItemResolver.DisplayName(parent));
                 _logger.LogInformation(
                     "Queued {Queued} items ({Skipped} already queued or in progress) for subtitle generation under {ParentName} [{Language}]",
                     queued, skipped, parent.Name, targetLanguage);
@@ -445,6 +450,26 @@ namespace WhisperSubs.Api
                     current = w.CurrentItems
                 })
             });
+        }
+
+        /// <summary>The plugin's own event log for the Log tab: events after <paramref name="after"/>, oldest first.</summary>
+        [HttpGet("Events")]
+        public ActionResult GetEvents([FromQuery] long after = 0, [FromQuery] int max = 1000)
+        {
+            var list = PluginEvents.Since(after, Math.Clamp(max, 1, PluginEvents.MaxEvents));
+            return Ok(new
+            {
+                events = list.Select(e => new { seq = e.Seq, time = e.Time, kind = e.Kind, title = e.Title, message = e.Message }),
+                last = list.Count > 0 ? list[^1].Seq : after
+            });
+        }
+
+        /// <summary>Empties the plugin's event log.</summary>
+        [HttpPost("Events/Clear")]
+        public ActionResult ClearEvents()
+        {
+            PluginEvents.Clear();
+            return Ok(new { cleared = true });
         }
 
         // The windowed title's progress, only while that title is the one running.
@@ -923,6 +948,7 @@ namespace WhisperSubs.Api
                 {
                     return Conflict(new { error = $"Request is {existing.State}, not Pending." });
                 }
+                PluginEvents.Add(PluginEvents.Kind.Request, $"You approved {existing.UserName}'s request", existing.ItemName);
 
                 try
                 {

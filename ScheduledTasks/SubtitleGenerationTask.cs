@@ -216,6 +216,7 @@ namespace WhisperSubs.ScheduledTasks
             var completed = 0;
             var failed = 0;
             queue.ReportTaskProgress(null, 0, allItems.Count, 0);
+            PluginEvents.Add(PluginEvents.Kind.Task, $"Daily task started: {allItems.Count:N0} title(s) to check", string.Empty);
 
             // Issue #110: the skip-cache lets repeat runs skip the per-item filesystem probe for
             // unchanged, already-satisfied items. Keyed on the item change token (DateLastSaved) + a
@@ -269,6 +270,8 @@ namespace WhisperSubs.ScheduledTasks
             bool SweepBudgetExhausted()
             {
                 if (!SweepBudget.Expired(sweepDeadline, DateTime.UtcNow)) return false;
+                PluginEvents.Add(PluginEvents.Kind.Task,
+                    $"Daily task stopped after its {config.TaskMaxRuntimeHours} h limit: {Volatile.Read(ref completed):N0} of {allItems.Count:N0} checked. The next run carries on.", string.Empty);
                 _logger.LogWarning(
                     "Stopping this sweep after {Hours}h (TaskMaxRuntimeHours): {Done}/{Total} item(s) processed. " +
                     "Finished work is kept and the next scheduled run continues from here.",
@@ -562,7 +565,7 @@ namespace WhisperSubs.ScheduledTasks
                         completed + 1, allItems.Count, item.Name);
                     queue.ResetFileProgress();
                     queue.ReportTaskProgress(MediaItemResolver.DisplayName(item), completed, allItems.Count, failed, itemType, libName);
-                    pool.SetCurrent(lease.Key, item.Name);   // "what's running where" — surfaced in the status panel
+                    pool.SetCurrent(lease.Key, MediaItemResolver.DisplayName(item));   // "what's running where" — surfaced in the status panel
 
                     // v4.1: run the item on its leased worker WITHOUT awaiting it inline, so the producer
                     // can line up the next item on another free worker. The task owns the lease release and
@@ -589,6 +592,7 @@ namespace WhisperSubs.ScheduledTasks
 
             queue.ReportTaskProgress(null, completed, allItems.Count, failed);
             queue.ReportTaskComplete();
+            PluginEvents.Add(PluginEvents.Kind.Task, $"Daily task finished: {completed:N0} title(s) checked, {failed:N0} failed", string.Empty);
             _logger.LogInformation("Subtitle generation task complete. Processed: {Processed}, Failed: {Failed}",
                 completed, failed);
             }
@@ -640,6 +644,8 @@ namespace WhisperSubs.ScheduledTasks
             // released. Counters/reports use Interlocked because N of these complete concurrently.
             async Task RunSweptItemAsync(BaseItem item, WorkerLease lease, PlaybackHold playbackHold)
             {
+                PluginEvents.CurrentTitle = MediaItemResolver.DisplayName(item);
+                PluginEvents.Add(PluginEvents.Kind.Started, $"Started by the daily task on {lease.Worker.Name}");
                 try
                 {
                     if (config.PauseOnPlayback)
@@ -677,7 +683,7 @@ namespace WhisperSubs.ScheduledTasks
                 }
                 finally
                 {
-                    pool.Release(lease.Key, item.Name);
+                    pool.Release(lease.Key, MediaItemResolver.DisplayName(item));
                 }
             }
 

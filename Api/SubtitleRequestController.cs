@@ -213,6 +213,11 @@ namespace WhisperSubs.Api
             }
 
             var req = result.Request!;
+            PluginEvents.Add(PluginEvents.Kind.Request,
+                $"{user.Username} asked for {(translateTarget != null ? "a translation into " + translateTarget : "subtitles")}"
+                + (leaves.Count > 1 ? $" ({leaves.Count} titles)" : string.Empty)
+                + (req.State == RequestState.Pending ? ", waiting for your approval" : string.Empty),
+                MediaItemResolver.DisplayName(item));
             _logger.LogInformation("[Request] {User} requested {Item} ({Count} item(s)) [{Tier}] → {State}",
                 user.Username, item.Name, leaves.Count, userTier, req.State);
 

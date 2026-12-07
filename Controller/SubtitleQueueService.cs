@@ -786,6 +786,11 @@ namespace WhisperSubs.Controller
                 // the existing entry via MergeWork, so queue.json must be rewritten to survive a restart —
                 // otherwise an explicit forced re-request could silently revert to non-forced on restore (#112).
                 PersistQueue();
+                if (outcome == LaneEnqueueOutcome.Added)
+                {
+                    var what = jobTarget != null ? $"translation into {jobTarget}" : (string.Equals(language, "auto", System.StringComparison.OrdinalIgnoreCase) ? "subtitles" : $"subtitles ({language})");
+                    PluginEvents.Add(PluginEvents.Kind.Queued, $"Added to the queue: {what}, {tier} priority", MediaItemResolver.DisplayName(item));
+                }
                 return outcome == LaneEnqueueOutcome.Added;
             }
         }
@@ -1350,6 +1355,11 @@ namespace WhisperSubs.Controller
                     running.Add(Task.Run(async () =>
                     {
                         var key = IdentityKey(wi);
+                        var jobStarted = System.DateTime.UtcNow;
+                        PluginEvents.CurrentTitle = label;
+                        PluginEvents.Add(PluginEvents.Kind.Started, wi.RetryCount > 0
+                            ? $"Started on {l.Worker.Name} (attempt {wi.RetryCount + 1})"
+                            : $"Started on {l.Worker.Name}");
                         try
                         {
                             if (wi.Target != null)
@@ -1370,6 +1380,7 @@ namespace WhisperSubs.Controller
                             }
                             if (countProcessed) Interlocked.Increment(ref _processedCount);
                             wi.Completion?.TrySetResult(true);
+                            PluginEvents.Add(PluginEvents.Kind.Info, $"Finished after {PluginEvents.Duration(System.DateTime.UtcNow - jobStarted)}");
                             // Completed — release the in-flight lease and persist so a crash can't restore
                             // a finished item as pending. (whisper-subs-1t0.)
                             ReleaseInFlightAndPersist(key);
@@ -1381,6 +1392,7 @@ namespace WhisperSubs.Controller
                             // bounded retry instead of losing it; RetryOrRelease moves it lanes⇄in-flight
                             // atomically under the gate (never both, never neither).
                             wi.Completion?.TrySetCanceled();
+                            PluginEvents.Add(PluginEvents.Kind.Warning, "Stopped before it finished (task stopped or Jellyfin shutting down). It goes back in the queue.");
                             if (RetryOrRelease(wi, maxRetries))
                                 logger.LogWarning("[Dispatch] {ItemName} was cancelled (task stopped / restart) — re-queued to retry (retry {Retry} of {Max})",
                                     wi.Item.Name, wi.RetryCount + 1, maxRetries);
@@ -1407,6 +1419,7 @@ namespace WhisperSubs.Controller
                             _lastError = $"{MediaItemResolver.DisplayName(wi.Item)}: {ex.Message}";
                             wi.Completion?.TrySetException(ex);
                             if (countProcessed) Interlocked.Increment(ref _processedCount);
+                            PluginEvents.Add(PluginEvents.Kind.Skipped, ex.Message);
                             logger.LogWarning("[Dispatch] {ItemName}: {Message}", wi.Item.Name, ex.Message);
                             ReleaseInFlightAndPersist(key);
                         }
@@ -1419,6 +1432,7 @@ namespace WhisperSubs.Controller
                             wi.Completion?.TrySetException(ex);
                             if (countProcessed) Interlocked.Increment(ref _processedCount);
                             Interlocked.Increment(ref _failedCount);
+                            PluginEvents.Add(PluginEvents.Kind.Skipped, ex.Message);
                             logger.LogWarning("[Dispatch] {Message}", ex.Message);
                             ReleaseInFlightAndPersist(key);
                         }
@@ -1448,6 +1462,7 @@ namespace WhisperSubs.Controller
                         {
                             _lastError = $"{MediaItemResolver.DisplayName(wi.Item)}: {ex.Message}";
                             wi.Completion?.TrySetException(ex);
+                            PluginEvents.Add(PluginEvents.Kind.Failed, ex.Message);
                             logger.LogError(ex, "[Dispatch] Failed: {ItemName}", wi.Item.Name);
                             // Transient failure (whisper crash, unreachable worker, …) — bounded auto-retry.
                             // Count ONLY the terminal outcome: an attempt that is about to be re-queued is not
@@ -1456,11 +1471,13 @@ namespace WhisperSubs.Controller
                             // that counts it once as processed+failed (mirrors the fail-fast unservable path).
                             if (RetryOrRelease(wi, maxRetries))
                             {
+                                PluginEvents.Add(PluginEvents.Kind.Info, $"Will try again (retry {wi.RetryCount + 1} of {maxRetries})");
                                 logger.LogWarning("[Dispatch] {ItemName} failed — re-queued to retry (retry {Retry} of {Max})",
                                     wi.Item.Name, wi.RetryCount + 1, maxRetries);
                             }
                             else
                             {
+                                PluginEvents.Add(PluginEvents.Kind.Failed, $"Gave up after {wi.RetryCount + 1} attempt(s)");
                                 if (countProcessed) Interlocked.Increment(ref _processedCount);
                                 Interlocked.Increment(ref _failedCount);
                                 logger.LogWarning("[Dispatch] Giving up on {ItemName} after {Attempts} attempt(s) — it keeps failing",

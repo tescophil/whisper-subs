@@ -59,6 +59,19 @@
             .ws-check > label { display: flex !important; gap: 0.6em; align-items: center; opacity: 1 !important; font-size: 1em !important; cursor: pointer; }
             .ws-check input[type=checkbox] { width: 1.15em; height: 1.15em; accent-color: #00a4dc; margin: 0; flex: none; }
             .ws-field .fieldDescription { margin-top: 0.3em; }
+            /* event log */
+            .ws-events { font-family: inherit; font-size: 0.88em; line-height: 1.5; padding: 0.3em 0; }
+            .ws-ev { display: grid; grid-template-columns: 5.2em 6.6em 1fr; gap: 0.8em; padding: 0.35em 0.8em; border-left: 3px solid transparent; }
+            .ws-ev:hover { background: rgba(255,255,255,0.04); }
+            .ws-ev .ev-time { opacity: 0.5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+            .ws-ev .ev-kind { font-size: 0.78em; font-weight: 600; letter-spacing: 0.04em; padding: 0.15em 0.5em; border-radius: 3px; text-align: center; align-self: start; margin-top: 0.15em; white-space: nowrap; }
+            .ws-ev .ev-title { font-weight: 600; margin-right: 0.5em; }
+            .ws-ev .ev-msg { opacity: 0.88; }
+            .ws-ev.k-task { background: rgba(100,181,246,0.06); }
+            .ws-day { padding: 0.6em 0.8em 0.2em; font-size: 0.8em; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.05em; }
+            .ws-chips { display: flex; flex-wrap: wrap; gap: 0.4em; }
+            .ws-chip { cursor: pointer; font-size: 0.8em; font-weight: 600; padding: 0.3em 0.75em; border-radius: 1em; border: 1px solid currentColor; background: none; font-family: inherit; opacity: 0.95; }
+            .ws-chip.off { opacity: 0.35; text-decoration: line-through; }
                         /* save bar */
             .ws-savebar { position: sticky; bottom: 0; padding: 0.9em 0; display: flex; gap: 0.6em; align-items: center; background: linear-gradient(transparent, rgba(16,16,16,0.95) 30%); }
             .ws-savebar .ws-dirty { font-size: 0.85em; opacity: 0.75; }
@@ -119,19 +132,34 @@
                 <!-- ═════════════ LOG ═════════════ -->
                 <section class="ws-tab" data-tab="log">
                     <div class="ws-logbar">
-                        <select id="lgFile" title="Log file"></select>
-                        <select id="lgLevel" title="Level">
-                            <option value="all">All levels</option>
-                            <option value="wrn">Warnings and errors</option>
-                            <option value="err">Errors only</option>
-                        </select>
-                        <input type="search" id="lgSearch" placeholder="Filter…" />
-                        <label><input type="checkbox" id="lgAll" /> all Jellyfin lines</label>
-                        <label><input type="checkbox" id="lgAuto" checked /> auto-refresh</label>
-                        <button is="emby-button" type="button" class="raised" id="lgRefresh"><span>Refresh</span></button>
+                        <div class="ws-chips" id="evChips"></div>
                     </div>
-                    <div class="ws-dim" id="lgInfo" style="font-size:0.85em; margin-bottom:0.5em;"></div>
-                    <div class="ws-log" id="lgBody"></div>
+                    <div class="ws-logbar">
+                        <input type="search" id="evSearch" placeholder="Filter by title or text…" />
+                        <label><input type="checkbox" id="evFollow" checked /> live</label>
+                        <button is="emby-button" type="button" class="raised" id="evClear"><span>Clear log</span></button>
+                        <label style="margin-left:auto;"><input type="checkbox" id="lgRaw" /> Jellyfin's own log file</label>
+                    </div>
+                    <div id="evView">
+                        <div class="ws-dim" id="evInfo" style="font-size:0.85em; margin-bottom:0.5em;"></div>
+                        <div class="ws-log ws-events" id="evBody"></div>
+                    </div>
+                    <div id="lgView" style="display:none;">
+                        <div class="ws-logbar">
+                            <select id="lgFile" title="Log file"></select>
+                            <select id="lgLevel" title="Level">
+                                <option value="all">All levels</option>
+                                <option value="wrn">Warnings and errors</option>
+                                <option value="err">Errors only</option>
+                            </select>
+                            <input type="search" id="lgSearch" placeholder="Filter…" />
+                            <label><input type="checkbox" id="lgAll" /> all Jellyfin lines</label>
+                            <label><input type="checkbox" id="lgAuto" checked /> auto-refresh</label>
+                            <button is="emby-button" type="button" class="raised" id="lgRefresh"><span>Refresh</span></button>
+                        </div>
+                        <div class="ws-dim" id="lgInfo" style="font-size:0.85em; margin-bottom:0.5em;"></div>
+                        <div class="ws-log" id="lgBody"></div>
+                    </div>
                 </section>
 
                 <!-- ═════════════ SETTINGS ═════════════ -->
@@ -431,7 +459,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     $('#wsSaveBar').style.display = (id === 'settings' || fieldTabIsAdv(id)) ? '' : 'none';
                     stopTimers();
                     if (id === 'status') { pollStatus(); checkServer(); state.timers.status = setInterval(pollStatus, 3000); }
-                    if (id === 'log') { loadLogFiles(); state.timers.log = setInterval(function () { if ($('#lgAuto').checked) loadLog(true); }, 8000); }
+                    if (id === 'log') startLogTab();
                 }
                 function stopTimers() {
                     Object.keys(state.timers).forEach(function (k) { clearInterval(state.timers[k]); });
@@ -565,6 +593,104 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                             }
                         });
                     }).catch(function (e) { box.textContent = 'Could not check: ' + e.message; });
+                }
+
+                // ═════════════ EVENT LOG ═════════════
+                var clearArmed = 0;
+                function confirmClear() {
+                    var span = $('#evClear span');
+                    if (Date.now() - clearArmed < 4000) { span.textContent = 'Clear log'; clearArmed = 0; return true; }
+                    clearArmed = Date.now();
+                    span.textContent = 'Click again to clear';
+                    setTimeout(function () { if (clearArmed && Date.now() - clearArmed >= 4000) { span.textContent = 'Clear log'; clearArmed = 0; } }, 4100);
+                    return false;
+                }
+                var EV_KINDS = [
+                    ['request', 'Request', '#b388ff'], ['queued', 'Queued', '#90a4ae'], ['started', 'Started', '#4fc3f7'],
+                    ['sent', 'Sent ↑', '#ffb74d'], ['received', 'Received ↓', '#4db6ac'], ['saved', 'Saved', '#81c784'],
+                    ['skipped', 'Skipped', '#9e9e9e'], ['failed', 'Failed', '#ef5350'], ['warning', 'Warning', '#ffd54f'],
+                    ['info', 'Info', '#b0bec5'], ['task', 'Daily task', '#64b5f6']];
+                var evKind = {};
+                EV_KINDS.forEach(function (k) { evKind[k[0]] = { label: k[1], color: k[2] }; });
+                var ev = { list: [], last: 0, off: {} };
+                try { ev.off = JSON.parse(localStorage.getItem('whisperSubs.evOff') || '{}') || {}; } catch (e) { ev.off = {}; }
+
+                function buildChips() {
+                    var box = $('#evChips'); box.innerHTML = '';
+                    EV_KINDS.forEach(function (k) {
+                        var c = el('button', { type: 'button', cls: 'ws-chip' + (ev.off[k[0]] ? ' off' : ''), text: k[1] });
+                        c.style.color = k[2];
+                        c.addEventListener('click', function () {
+                            ev.off[k[0]] = !ev.off[k[0]];
+                            try { localStorage.setItem('whisperSubs.evOff', JSON.stringify(ev.off)); } catch (e) { }
+                            c.classList.toggle('off', !!ev.off[k[0]]);
+                            renderEvents();
+                        });
+                        box.appendChild(c);
+                    });
+                }
+
+                function loadEvents(fresh) {
+                    if (fresh) { ev.list = []; ev.last = 0; }
+                    return req('GET', 'Plugins/WhisperSubs/Events?after=' + ev.last + '&max=' + (ev.last ? 500 : 1500)).then(function (r) {
+                        var add = (r && r.events) || [];
+                        if (!add.length && !fresh) return;
+                        ev.list = ev.list.concat(add);
+                        if (ev.list.length > 3000) ev.list = ev.list.slice(ev.list.length - 3000);
+                        ev.last = r.last || ev.last;
+                        renderEvents();
+                    }).catch(function (e) { $('#evInfo').textContent = 'Could not read the event log: ' + e.message; });
+                }
+
+                function dayOf(d) { return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); }
+
+                function renderEvents() {
+                    var q = ($('#evSearch').value || '').toLowerCase();
+                    var shown = ev.list.filter(function (e) {
+                        if (ev.off[e.kind]) return false;
+                        if (q && ((e.title || '') + ' ' + e.message).toLowerCase().indexOf(q) < 0) return false;
+                        return true;
+                    });
+                    var body = $('#evBody');
+                    // Newest at the bottom; stay pinned there unless the reader has scrolled up.
+                    var atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+                    var frag = document.createDocumentFragment(), lastDay = '';
+                    shown.forEach(function (e) {
+                        var d = new Date(e.time), day = dayOf(d);
+                        if (day !== lastDay) { frag.appendChild(el('div', { cls: 'ws-day', text: day })); lastDay = day; }
+                        var k = evKind[e.kind] || { label: e.kind, color: '#b0bec5' };
+                        var badge = el('span', { cls: 'ev-kind', text: k.label });
+                        badge.style.color = k.color;
+                        badge.style.background = k.color + '22';
+                        var row = el('div', { cls: 'ws-ev k-' + e.kind }, [
+                            el('span', { cls: 'ev-time', text: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }),
+                            badge,
+                            el('span', null, [e.title ? el('span', { cls: 'ev-title', text: e.title }) : null, el('span', { cls: 'ev-msg', text: e.message })])
+                        ]);
+                        row.style.borderLeftColor = k.color;
+                        frag.appendChild(row);
+                    });
+                    body.innerHTML = '';
+                    body.appendChild(frag);
+                    if (!shown.length) body.appendChild(el('div', { cls: 'ws-empty', style: 'padding:0.6em 0.8em', text: ev.list.length ? 'No events match the filter.' : 'Nothing logged yet. Events appear here as WhisperSubs works: requests, audio sent to akou, results received, subtitles saved.' }));
+                    $('#evInfo').textContent = shown.length + ' event(s)' + (shown.length !== ev.list.length ? ' of ' + ev.list.length : '');
+                    if (atBottom || !body.dataset.scrolled) { body.scrollTop = body.scrollHeight; body.dataset.scrolled = '1'; }
+                }
+
+                function startLogTab() {
+                    var raw = $('#lgRaw').checked;
+                    $('#evView').style.display = raw ? 'none' : '';
+                    $('#lgView').style.display = raw ? '' : 'none';
+                    $('#evChips').parentNode.style.display = raw ? 'none' : '';
+                    $('#evSearch').style.display = $('#evFollow').parentNode.style.display = $('#evClear').style.display = raw ? 'none' : '';
+                    if (state.timers.log) clearInterval(state.timers.log);
+                    if (raw) {
+                        loadLogFiles();
+                        state.timers.log = setInterval(function () { if ($('#lgAuto').checked) loadLog(true); }, 8000);
+                    } else {
+                        loadEvents(!ev.list.length);
+                        state.timers.log = setInterval(function () { if ($('#evFollow').checked) loadEvents(false); }, 3000);
+                    }
                 }
 
                 // ═════════════ LOG ═════════════
@@ -825,6 +951,13 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     if (!b) return;
                     req('POST', 'Plugins/WhisperSubs/Setup/ClearSkipCache').then(function () { Dashboard.alert('Done. The next daily run re-checks every title.'); })
                         .catch(function (err) { Dashboard.alert('Failed: ' + err.message); });
+                });
+                buildChips();
+                $('#evSearch').addEventListener('input', renderEvents);
+                $('#lgRaw').addEventListener('change', startLogTab);
+                $('#evClear').addEventListener('click', function () {
+                    if (!confirmClear()) return;
+                    req('POST', 'Plugins/WhisperSubs/Events/Clear').then(function () { ev.list = []; renderEvents(); });
                 });
                 ['#lgLevel', '#lgAll'].forEach(function (s) { $(s).addEventListener('change', renderLog); });
                 $('#lgSearch').addEventListener('input', renderLog);

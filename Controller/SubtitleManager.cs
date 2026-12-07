@@ -248,6 +248,7 @@ namespace WhisperSubs.Controller
                 forcedPossible: forcedPossible);
             if (!forcedPossible && (subtitleMode == SubtitleMode.ForcedOnly || subtitleMode == SubtitleMode.FullAndForced))
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "Forced subtitles skipped: they need Whisper installed on this server", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Skipping forced subtitles for {ItemName}: they need the local Whisper engine to detect each line's language", item.Name);
             }
 
@@ -265,6 +266,7 @@ namespace WhisperSubs.Controller
             // Log the original-language skip once per item (not once per audio language).
             if (plan.FullPassApplies && !plan.OriginalPassApplies)
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "Original-language subtitles are switched off", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Skipping original-language subtitles for {ItemName}: original-language subtitles disabled", item.Name);
             }
 
@@ -391,6 +393,7 @@ namespace WhisperSubs.Controller
             }
             else
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, $"Translation into {target}: already there or not needed", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Translate job for {ItemName} into {Target} made nothing: the subtitle is already there or not needed", item.Name, target);
             }
         }
@@ -707,6 +710,7 @@ namespace WhisperSubs.Controller
             // Bypassed when force=true (explicit manual request).
             if (!force && existingSrtPath is null && ShouldSkipForExistingSubtitle(item, lang))
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, $"Already has a subtitle ({lang})", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Skipping full subtitle for {ItemName} [{Language}]: usable subtitle already present", item.Name, lang);
                 return (GenerationOutcome.Skipped, null);
             }
@@ -719,6 +723,7 @@ namespace WhisperSubs.Controller
 
                 if (mediaDuration > 0 && lastTimestamp >= mediaDuration - 30)
                 {
+                    PluginEvents.Add(PluginEvents.Kind.Skipped, $"WhisperSubs subtitle already complete ({lang})", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("Subtitle already complete for {ItemName} [{Language}] ({Last:F0}s / {Duration:F0}s), skipping",
                         item.Name, lang, lastTimestamp, mediaDuration);
                     return (GenerationOutcome.Skipped, null);
@@ -728,11 +733,13 @@ namespace WhisperSubs.Controller
                 {
                     resumeOffsetSeconds = Math.Max(0, lastTimestamp - 2);
                     existingEntryCount = WhisperProvider.CountSrtEntries(existingSrt);
+                    PluginEvents.Add(PluginEvents.Kind.Info, $"Carrying on from {PluginEvents.Clock(resumeOffsetSeconds)}, where the last attempt stopped", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("Resuming subtitle for {ItemName} [{Language}] from {Offset:F1}s ({Entries} existing entries)",
                         item.Name, lang, resumeOffsetSeconds, existingEntryCount);
                 }
                 else if (mediaDuration <= 0)
                 {
+                    PluginEvents.Add(PluginEvents.Kind.Skipped, $"A WhisperSubs subtitle already exists ({lang})", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("Subtitle exists for {ItemName} [{Language}] (can't verify completeness), skipping", item.Name, lang);
                     return (GenerationOutcome.Skipped, null);
                 }
@@ -762,6 +769,7 @@ namespace WhisperSubs.Controller
             var tempAudioPath = Path.Combine(Path.GetTempPath(), $"{item.Id}_{Guid.NewGuid()}.wav");
             if (continueFromSeconds < 0)
             {
+                PluginEvents.Add(PluginEvents.Kind.Info, $"Making subtitles ({lang})", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Generating full subtitle for {ItemName} [{Language}]", item.Name, lang);
             }
 
@@ -798,6 +806,7 @@ namespace WhisperSubs.Controller
                     var (detected, _) = await provider.DetectLanguageAsync(tempAudioPath, cancellationToken);
                     transcribeLanguage = Qwen3Provider.NormalizeLanguage(detected)
                         ?? throw new InvalidOperationException("The language of the audio could not be detected.");
+                    PluginEvents.Add(PluginEvents.Kind.Info, $"Language: {transcribeLanguage}", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("Detected {Language} for {ItemName}; every window is transcribed as {Language}",
                         transcribeLanguage, item.Name, transcribeLanguage);
                 }
@@ -806,6 +815,9 @@ namespace WhisperSubs.Controller
                 {
                     SubtitleQueueService.Instance.ReportWindow(item.Id, MediaItemResolver.DisplayName(item), System.Math.Max(0, resumeOffsetSeconds),
                         moreRemains ? resumeOffsetSeconds + windowSeconds : windowMediaDuration, windowMediaDuration);
+                    PluginEvents.Add(PluginEvents.Kind.Info,
+                        $"Transcribing {PluginEvents.Clock(System.Math.Max(0, resumeOffsetSeconds))}–{PluginEvents.Clock(moreRemains ? resumeOffsetSeconds + windowSeconds : windowMediaDuration)} of {PluginEvents.Clock(windowMediaDuration)}",
+                        MediaItemResolver.DisplayName(item));
                 }
                 string srtContent = await provider.TranscribeAsync(tempAudioPath, transcribeLanguage, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(srtContent))
@@ -876,15 +888,18 @@ namespace WhisperSubs.Controller
 
                 if (string.IsNullOrWhiteSpace(srtContent))
                 {
+                    PluginEvents.Add(PluginEvents.Kind.Skipped, "No speech found, so no subtitle was written", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("No speech found in {ItemName} [{Language}]; no subtitle written", item.Name, lang);
                     return (GenerationOutcome.Skipped, null);
                 }
+                PluginEvents.Add(PluginEvents.Kind.Saved, $"Saved {Path.GetFileName(srtPath)}", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Saved full subtitle to {SrtPath}", srtPath);
 
                 return (GenerationOutcome.Succeeded, null);
             }
             catch (OperationCanceledException)
             {
+                PluginEvents.Add(PluginEvents.Kind.Warning, "Stopped part-way; it will carry on from here next time", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Cancelled full subtitle generation for {ItemName} [{Language}]", item.Name, lang);
                 throw;
             }
@@ -897,6 +912,7 @@ namespace WhisperSubs.Controller
             }
             catch (LanguageNotCoveredException ex)
             {
+                PluginEvents.Add(PluginEvents.Kind.Failed, ex.Message, MediaItemResolver.DisplayName(item));
                 _logger.LogWarning("{ItemName}: {Message}", item.Name, ex.Message);
                 return (GenerationOutcome.Skipped, ex);
             }
@@ -964,6 +980,7 @@ namespace WhisperSubs.Controller
             // Skip if English audio is present
             if (resolvedLanguages.Any(l => string.Equals(l, "en", StringComparison.OrdinalIgnoreCase)))
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "English translation not needed: the audio is English", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Skipping translation for {ItemName}: English audio stream present", item.Name);
                 return true;
             }
@@ -980,6 +997,7 @@ namespace WhisperSubs.Controller
             var perLanguage = NormalizeTranslationTargets(Plugin.Instance?.Configuration?.TranslationTargetLanguages).Count > 0;
             if (HasOwnedTranslation(ownedTranslated, Path.GetFileNameWithoutExtension(mediaPath), "en", perLanguage))
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "English translation already exists", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Translated subtitle already exists for {ItemName}, skipping", item.Name);
                 return true;
             }
@@ -991,6 +1009,7 @@ namespace WhisperSubs.Controller
             // Bypassed when force=true (explicit manual request).
             if (!force && ShouldSkipForExistingSubtitle(item, "en"))
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "English translation not needed: it already has English subtitles", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Skipping translation for {ItemName}: usable English subtitle already present", item.Name);
                 return true;
             }
@@ -1079,6 +1098,7 @@ namespace WhisperSubs.Controller
             }
 
             var tempAudioPath = Path.Combine(Path.GetTempPath(), $"{item.Id}_{Guid.NewGuid()}_translate.wav");
+            PluginEvents.Add(PluginEvents.Kind.Info, "Making an English translation", MediaItemResolver.DisplayName(item));
             _logger.LogInformation("Generating English translation for {ItemName} (source: {SourceLanguage})",
                 item.Name, sourceLanguage);
 
@@ -1121,6 +1141,7 @@ namespace WhisperSubs.Controller
                     ct: cancellationToken);
 
                 await WriteTextAtomicAsync(translatedSrtPath, srtContent, CancellationToken.None);
+                PluginEvents.Add(PluginEvents.Kind.Saved, $"Saved {Path.GetFileName(translatedSrtPath)}", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Saved translated subtitle to {SrtPath}", translatedSrtPath);
                 return (GenerationOutcome.Succeeded, null);
             }
@@ -1291,6 +1312,7 @@ namespace WhisperSubs.Controller
                     switch (PlannedOutcome(plan))
                     {
                         case GenerationOutcome.Skipped:
+                            PluginEvents.Add(PluginEvents.Kind.Skipped, $"Translation into {plan.Target} skipped: {plan.SkipReason}", MediaItemResolver.DisplayName(item));
                             _logger.LogInformation("Skipping {Target} translation for {ItemName}: {Reason}", plan.Target, item.Name, plan.SkipReason);
                             results.Add((GenerationOutcome.Skipped, null));
                             continue;
@@ -1350,6 +1372,7 @@ namespace WhisperSubs.Controller
                         var srtPath = ResolveSubtitleSavePath(item, SubtitleNaming.BuildMediaAdjacentPath(mediaPath, template, plan.Target, label, type: "translated", ".srt"));
                         cancellationToken.ThrowIfCancellationRequested();
                         await WriteTextAtomicAsync(srtPath, srtContent, CancellationToken.None);
+                        PluginEvents.Add(PluginEvents.Kind.Saved, $"Saved {Path.GetFileName(srtPath)}", MediaItemResolver.DisplayName(item));
                         _logger.LogInformation("Saved {Target} translated subtitle to {SrtPath}", plan.Target, srtPath);
                         results.Add((GenerationOutcome.Succeeded, null));
                     }
@@ -1863,6 +1886,7 @@ namespace WhisperSubs.Controller
                 var existing = await File.ReadAllTextAsync(existingForcedPath, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(existing))
                 {
+                    PluginEvents.Add(PluginEvents.Kind.Skipped, "Forced subtitle already exists", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("Forced subtitle already exists for {ItemName} [{Language}], skipping",
                         item.Name, resolvedPrimary);
                     return (GenerationOutcome.Skipped, null);
@@ -1872,6 +1896,7 @@ namespace WhisperSubs.Controller
             // Skip if previously analyzed and found no foreign dialogue
             if (NoForeignMarkerHolds(noForeignMarkerPath, Plugin.Instance?.Configuration?.UncoveredForcedLines ?? UncoveredForcedLineAction.Whisper))
             {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "Forced subtitles: checked before, no foreign dialogue", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("No-foreign-language marker exists for {ItemName} [{Language}], skipping",
                     item.Name, resolvedPrimary);
                 return (GenerationOutcome.Skipped, null);
@@ -1883,6 +1908,7 @@ namespace WhisperSubs.Controller
 
             try
             {
+                PluginEvents.Add(PluginEvents.Kind.Info, "Looking for foreign dialogue for forced subtitles", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Generating forced subtitle for {ItemName} [{Language}]", item.Name, resolvedPrimary);
 
                 // Step 1: Extract full audio
@@ -1983,6 +2009,7 @@ namespace WhisperSubs.Controller
                 {
                     // Write marker (not .srt) so the task won't reprocess but Jellyfin won't show an empty track
                     await File.WriteAllTextAsync(noForeignMarkerPath, "", CancellationToken.None);
+                    PluginEvents.Add(PluginEvents.Kind.Skipped, "No foreign dialogue found, so no forced subtitle", MediaItemResolver.DisplayName(item));
                     _logger.LogInformation("No foreign language segments found in {ItemName} ({Checked} chunks checked), wrote no-foreign marker",
                         item.Name, successfulDetections);
                     return (GenerationOutcome.Skipped, null);
@@ -2066,6 +2093,7 @@ namespace WhisperSubs.Controller
                 {
                     case ForcedPassEnd.Subtitle:
                         await WriteTextAtomicAsync(forcedSrtPath, forcedSrt.ToString(), CancellationToken.None);
+                        PluginEvents.Add(PluginEvents.Kind.Saved, "Saved the forced subtitle", MediaItemResolver.DisplayName(item));
                         _logger.LogInformation("Saved forced subtitle to {Path} ({Entries} entries)",
                             forcedSrtPath, entryNum - 1);
                         return (GenerationOutcome.Succeeded, null);
@@ -2320,6 +2348,7 @@ namespace WhisperSubs.Controller
                 string lrcContent = ConvertSrtToLrc(srtContent, item.Name);
 
                 await WriteTextAtomicAsync(lrcPath, lrcContent, CancellationToken.None);
+                PluginEvents.Add(PluginEvents.Kind.Saved, $"Saved {Path.GetFileName(lrcPath)}", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Saved lyrics to {LrcPath}", lrcPath);
                 return (GenerationOutcome.Succeeded, null);
             }
