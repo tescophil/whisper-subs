@@ -60,6 +60,7 @@ namespace WhisperSubs
             _logger = logger;
             _loggerFactory = loggerFactory;
             Instance = this;
+            Providers.RemoteWhisperProvider.ProcessStartedUtc = DateTime.UtcNow;
             WhisperSubs.Controller.PluginEvents.Init(DataFolderPath);
 
             // Hot-add workers to the LIVE pool when the admin saves a Workers-config change, so a newly-added

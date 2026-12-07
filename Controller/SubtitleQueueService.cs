@@ -142,6 +142,37 @@ namespace WhisperSubs.Controller
         private static readonly System.TimeSpan DispatchRecheckInterval = System.TimeSpan.FromSeconds(1);
 
         private int _isDraining;
+
+        // Cancelled when Jellyfin's host stops (QueueShutdownService). A restart from the dashboard runs the new
+        // host in the SAME process and loads this plugin again beside the old copy, so without this the old copy's
+        // dispatcher and its akou jobs carried on unseen, doubling the work and leaving Status showing Idle.
+        private readonly CancellationTokenSource _shutdown = new();
+
+        /// <summary>Whether the host this copy of the plugin belongs to has stopped.</summary>
+        public bool IsShutDown => _shutdown.IsCancellationRequested;
+
+        /// <summary>Cancels every job this copy is running (each goes back in the saved queue) and stops it starting more.</summary>
+        public void Shutdown()
+        {
+            try { _shutdown.Cancel(); } catch (System.ObjectDisposedException) { }
+        }
+
+        /// <summary>The caller's token, also cancelled when the host stops.</summary>
+        public CancellationToken WithShutdown(CancellationToken cancellationToken)
+            => cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token).Token
+                : _shutdown.Token;
+
+        /// <summary>Waits (up to <paramref name="timeout"/>) for the dispatcher and the daily task to wind down.</summary>
+        public async Task WaitForIdleAsync(System.TimeSpan timeout)
+        {
+            var until = System.DateTime.UtcNow + timeout;
+            while ((_isDraining == 1 || _taskIsRunning == 1) && System.DateTime.UtcNow < until)
+            {
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+        }
+
         private string? _currentItemName;
         private int _processedCount;
         private int _failedCount;
@@ -1177,8 +1208,10 @@ namespace WhisperSubs.Controller
             ILogger logger,
             CancellationToken cancellationToken)
         {
+            if (_shutdown.IsCancellationRequested) return;
             if (Interlocked.CompareExchange(ref _isDraining, 1, 0) == 0)
             {
+                cancellationToken = WithShutdown(cancellationToken);
                 _ = Task.Run(async () =>
                 {
                     var started = false;

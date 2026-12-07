@@ -679,15 +679,23 @@ namespace WhisperSubs.Api
         public async Task<ActionResult> GetAkouOrphans()
         {
             var (error, orphans) = await FindAkouOrphansAsync();
-            return Ok(new { error, jobs = orphans.Select(o => new { id = o.Id, status = o.Status, createdAt = o.CreatedAt }) });
+            return Ok(new
+            {
+                error,
+                jobs = orphans.Where(o => !o.Recent).Select(o => new { id = o.Id, status = o.Status, createdAt = o.CreatedAt }),
+                // Sent since this copy loaded, but not by it: another Jellyfin with the same key, or an old copy of
+                // the plugin still running in this process. Not offered for stopping: their sender would send them again.
+                others = orphans.Count(o => o.Recent),
+            });
         }
 
         /// <summary>Stops (deletes) the leftover jobs <see cref="GetAkouOrphans"/> lists.</summary>
         [HttpPost("Setup/AkouOrphans/Stop")]
         public async Task<ActionResult> StopAkouOrphans()
         {
-            var (error, orphans) = await FindAkouOrphansAsync();
+            var (error, found) = await FindAkouOrphansAsync();
             if (error != null) return Ok(new { error, stopped = 0 });
+            var orphans = found.Where(o => !o.Recent).ToList();
             var row = AkouRowForOrphans();
             var (probeError, pinned) = await ResolveProbeAddressesAsync(row!.ApiUrl);
             if (probeError != null) return Ok(new { error = probeError, stopped = 0 });
@@ -728,7 +736,7 @@ namespace WhisperSubs.Api
                 w.Enabled && !string.IsNullOrWhiteSpace(w.ApiUrl) && !string.IsNullOrWhiteSpace(w.ApiKey)
                 && string.Equals((w.Dialect ?? string.Empty).Trim(), "akou", StringComparison.OrdinalIgnoreCase));
 
-        private sealed record AkouOrphan(string Id, string Status, string? CreatedAt);
+        private sealed record AkouOrphan(string Id, string Status, string? CreatedAt, bool Recent);
 
         [ExcludeFromCodeCoverage(Justification = "HTTP I/O against the admin's akou")]
         private async Task<(string? Error, List<AkouOrphan> Orphans)> FindAkouOrphansAsync()
@@ -768,8 +776,12 @@ namespace WhisperSubs.Api
                         // machines' clocks disagreeing a little.
                         var hasTime = DateTime.TryParse(created, System.Globalization.CultureInfo.InvariantCulture,
                             System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at);
-                        if (!hasTime || at >= Providers.RemoteWhisperProvider.ProcessStartedUtc - TimeSpan.FromMinutes(1)) continue;
-                        orphans.Add(new AkouOrphan(id, Str("status") ?? status, created));
+                        if (!hasTime) continue;
+                        var recent = at >= Providers.RemoteWhisperProvider.ProcessStartedUtc - TimeSpan.FromMinutes(1);
+                        // A fresh job this copy did not send, while it is sending nothing itself, comes from elsewhere.
+                        if (recent && (!Providers.RemoteWhisperProvider.PendingAkouSubmits.IsEmpty
+                            || at >= DateTime.UtcNow - TimeSpan.FromSeconds(20))) continue;
+                        orphans.Add(new AkouOrphan(id, Str("status") ?? status, created, recent));
                     }
                 }
 

@@ -93,10 +93,12 @@ namespace WhisperSubs.ScheduledTasks
             // then run the generation inside a try/finally that ALWAYS clears the flag — even if setup
             // (GetPool, library enumeration, the restored-items drain) throws before the main loop — so a
             // stuck flag never freezes the pool-rebuild gate or the queue UI. ReportTaskComplete is idempotent.
+            if (queue.IsShutDown) return;
             queue.MarkTaskStarted();
             try
             {
-                await RunGenerationAsync(config, queue, progress, cancellationToken);
+                // Also stop when this copy's host stops: a dashboard restart keeps the process (see QueueShutdownService).
+                await RunGenerationAsync(config, queue, progress, queue.WithShutdown(cancellationToken));
             }
             finally
             {

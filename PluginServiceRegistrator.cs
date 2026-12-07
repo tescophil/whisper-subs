@@ -11,6 +11,7 @@ namespace WhisperSubs
         public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
         {
             serviceCollection.AddHostedService<Web.FileTransformationRegistrationService>();
+            serviceCollection.AddHostedService<Controller.QueueShutdownService>();
         }
     }
 }

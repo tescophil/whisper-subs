@@ -1224,22 +1224,12 @@ namespace WhisperSubs.Providers
         internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> PendingAkouSubmits = new();
 
         /// <summary>
-        /// When this Jellyfin process started, from the operating system (not when this class was first used):
-        /// only whisper-subs jobs akou created before it can be leftovers of an earlier run.
+        /// When this copy of the plugin was loaded. A restart from Jellyfin's dashboard keeps the process and loads
+        /// the plugin again, so the process start time says nothing about which jobs belong to an earlier run: only
+        /// whisper-subs jobs akou created before this copy loaded can be leftovers.
         /// </summary>
-        internal static readonly DateTime ProcessStartedUtc = ProcessStart();
+        internal static DateTime ProcessStartedUtc { get; set; } = DateTime.UtcNow;
 
-        private static DateTime ProcessStart()
-        {
-            try
-            {
-                return System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
-            }
-            catch (Exception)
-            {
-                return DateTime.UtcNow;
-            }
-        }
         private static readonly Regex AkouJobIdRegex = new("^[A-Za-z0-9_-]{1,128}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>

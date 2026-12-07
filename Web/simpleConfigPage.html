@@ -151,6 +151,7 @@
                         <div class="ws-dim" id="stProgress" style="font-size:0.88em; margin-top:0.45em; display:none;"></div>
                         <div id="stErr" class="ws-note" style="display:none; border-left-color:#E05555; background:rgba(224,85,85,0.08);"></div>
                         <div class="ws-server" id="stServer">Checking the transcription server…</div>
+                        <div id="stOthers" class="ws-note" style="display:none; margin-top:0.9em;"></div>
                         <div id="stOrphans" class="ws-note" style="display:none; margin-top:0.9em;">
                             <div id="stOrphansText" style="margin-bottom:0.6em;"></div>
                             <button is="emby-button" type="button" class="raised" id="stOrphansStop"><span>Stop them</span></button>
@@ -678,6 +679,13 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     return req('GET', 'Plugins/WhisperSubs/Setup/AkouOrphans').then(function (r) {
                         var jobs = (r && r.jobs) || [];
                         var box = $('#stOrphans');
+                        var others = $('#stOthers');
+                        if (r && r.others) {
+                            others.textContent = 'akou is running ' + r.others + ' WhisperSubs job(s) that this copy of Whisper Subs did not send. '
+                                + 'Another Jellyfin may be using the same akou key, or an older copy of the plugin is still running here after a restart from the dashboard. '
+                                + 'A full restart of the Jellyfin service (for example sudo systemctl restart jellyfin) ends an older copy.';
+                            others.style.display = '';
+                        } else others.style.display = 'none';
                         if (!jobs.length) { box.style.display = 'none'; return; }
                         var running = jobs.filter(function (j) { return j.status === 'running'; }).length;
                         var waiting = jobs.length - running;
@@ -687,7 +695,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         $('#stOrphansText').textContent = 'akou is still working on ' + jobs.length + ' WhisperSubs job(s) (' + parts.join(', ')
                             + ') that nothing is waiting for any more, usually left over from before Jellyfin restarted. Their results would be thrown away, and meanwhile they keep akou busy.';
                         box.style.display = '';
-                    }).catch(function () { $('#stOrphans').style.display = 'none'; });
+                    }).catch(function () { $('#stOrphans').style.display = 'none'; $('#stOthers').style.display = 'none'; });
                 }
 
                 function setChip(kind, text) {
