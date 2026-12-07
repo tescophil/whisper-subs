@@ -100,6 +100,9 @@ namespace WhisperSubs
                 new PluginPageInfo
                 {
                     Name = this.Name,
+                    // The dashboard sidebar entry: its label and a Material icon (the CC symbol).
+                    DisplayName = "Whisper Subs",
+                    MenuIcon = "closed_caption",
                     EmbeddedResourcePath = GetType().Namespace + ".Web.simpleConfigPage.html",
                     EnableInMainMenu = true
                 },
