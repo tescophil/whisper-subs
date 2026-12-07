@@ -416,7 +416,7 @@ namespace WhisperSubs.Controller
         public IReadOnlyList<(string Name, PriorityTier Tier, string Language, string? Target)> PendingItems(int max = 200)
             => _lanes.Snapshot()
                      .Take(max < 0 ? 0 : max)
-                     .Select(e => (e.Value.Item.Name, (PriorityTier)e.Tier, e.Value.Language, e.Value.Target))
+                     .Select(e => (MediaItemResolver.DisplayName(e.Value.Item), (PriorityTier)e.Tier, e.Value.Language, e.Value.Target))
                      .ToList();
 
         /// <summary>
@@ -1213,7 +1213,7 @@ namespace WhisperSubs.Controller
                 // the scheduled task's priority drain did not (countProcessed distinguishes them).
                 if (countProcessed) Interlocked.Increment(ref _processedCount);
                 Interlocked.Increment(ref _failedCount);
-                _lastError = $"{unservable.Item.Name}: no configured worker can serve this job";
+                _lastError = $"{MediaItemResolver.DisplayName(unservable.Item)}: no configured worker can serve this job";
                 unservable.Completion?.TrySetException(
                     new System.InvalidOperationException("No configured worker can serve this job"));
                 // Deterministic fail-fast (broken config), NOT a transient kill — do not retry, just
@@ -1328,7 +1328,7 @@ namespace WhisperSubs.Controller
                         ?? (scan.NoProbeWorkerInPool ? NoLanguageProbeProvider.Instance : l.Worker.Provider);
                     // A translate job shows its target, so two jobs for one title can be told apart. SetCurrent
                     // and Release below must use this same string.
-                    var label = wi.Target == null ? wi.Item.Name : $"{wi.Item.Name} ({wi.Target})";
+                    var label = wi.Target == null ? MediaItemResolver.DisplayName(wi.Item) : $"{MediaItemResolver.DisplayName(wi.Item)} ({wi.Target})";
                     _currentItemName = label;
                     pool.SetCurrent(l.Key, label);   // "what's running where" — surfaced in the status panel
                     logger.LogInformation("[Dispatch] Processing {ItemName} [{Tier}] on {Worker} ({Remaining} remaining)",
@@ -1404,7 +1404,7 @@ namespace WhisperSubs.Controller
                             // The title's language is not one the worker's Qwen3-ASR covers, this server has no
                             // Whisper, and no other worker in the pool takes it (SubtitleManager.OnAnotherWorkerAsync):
                             // every attempt gives the same answer, so it is dropped without a retry.
-                            _lastError = $"{wi.Item.Name}: {ex.Message}";
+                            _lastError = $"{MediaItemResolver.DisplayName(wi.Item)}: {ex.Message}";
                             wi.Completion?.TrySetException(ex);
                             if (countProcessed) Interlocked.Increment(ref _processedCount);
                             logger.LogWarning("[Dispatch] {ItemName}: {Message}", wi.Item.Name, ex.Message);
@@ -1446,7 +1446,7 @@ namespace WhisperSubs.Controller
                         }
                         catch (System.Exception ex)
                         {
-                            _lastError = $"{wi.Item.Name}: {ex.Message}";
+                            _lastError = $"{MediaItemResolver.DisplayName(wi.Item)}: {ex.Message}";
                             wi.Completion?.TrySetException(ex);
                             logger.LogError(ex, "[Dispatch] Failed: {ItemName}", wi.Item.Name);
                             // Transient failure (whisper crash, unreachable worker, …) — bounded auto-retry.

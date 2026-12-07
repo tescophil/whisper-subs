@@ -561,7 +561,7 @@ namespace WhisperSubs.ScheduledTasks
                     _logger.LogInformation("[{Current}/{Total}] Processing {ItemName}",
                         completed + 1, allItems.Count, item.Name);
                     queue.ResetFileProgress();
-                    queue.ReportTaskProgress(item.Name, completed, allItems.Count, failed, itemType, libName);
+                    queue.ReportTaskProgress(MediaItemResolver.DisplayName(item), completed, allItems.Count, failed, itemType, libName);
                     pool.SetCurrent(lease.Key, item.Name);   // "what's running where" — surfaced in the status panel
 
                     // v4.1: run the item on its leased worker WITHOUT awaiting it inline, so the producer

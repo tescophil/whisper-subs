@@ -20,6 +20,31 @@ namespace WhisperSubs.Controller
     public static class MediaItemResolver
     {
         /// <summary>
+        /// The name the status page shows: "Series, Season 2, Episode 9, Title" for an episode (parts
+        /// Jellyfin doesn't know are left out), the item's own name for anything else.
+        /// </summary>
+        public static string DisplayName(BaseItem item)
+        {
+            if (item is MediaBrowser.Controller.Entities.TV.Episode ep)
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(ep.SeriesName)) parts.Add(ep.SeriesName);
+                if (ep.ParentIndexNumber.HasValue) parts.Add(ep.ParentIndexNumber.Value == 0 ? "Specials" : "Season " + ep.ParentIndexNumber.Value);
+                if (ep.IndexNumber.HasValue)
+                {
+                    parts.Add(ep.IndexNumberEnd.HasValue && ep.IndexNumberEnd > ep.IndexNumber
+                        ? $"Episodes {ep.IndexNumber}-{ep.IndexNumberEnd}"
+                        : "Episode " + ep.IndexNumber.Value);
+                }
+
+                if (!string.IsNullOrWhiteSpace(ep.Name)) parts.Add(ep.Name);
+                if (parts.Count > 0) return string.Join(", ", parts);
+            }
+
+            return item.Name ?? string.Empty;
+        }
+
+        /// <summary>
         /// The only item kinds an admin GenerateAll / user request may target: media leaves
         /// (Video and its subclasses Movie/Episode/MusicVideo/Trailer; Audio) and the intended
         /// containers (Series, Season, MusicAlbum). Everything else — library roots, BoxSet
