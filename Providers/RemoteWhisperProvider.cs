@@ -1223,8 +1223,23 @@ namespace WhisperSubs.Providers
         /// </summary>
         internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> PendingAkouSubmits = new();
 
-        /// <summary>When this Jellyfin process started: every whisper-subs job akou created before it is a leftover.</summary>
-        internal static readonly DateTime ProcessStartedUtc = DateTime.UtcNow;
+        /// <summary>
+        /// When this Jellyfin process started, from the operating system (not when this class was first used):
+        /// only whisper-subs jobs akou created before it can be leftovers of an earlier run.
+        /// </summary>
+        internal static readonly DateTime ProcessStartedUtc = ProcessStart();
+
+        private static DateTime ProcessStart()
+        {
+            try
+            {
+                return System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
+            }
+            catch (Exception)
+            {
+                return DateTime.UtcNow;
+            }
+        }
         private static readonly Regex AkouJobIdRegex = new("^[A-Za-z0-9_-]{1,128}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -1715,9 +1730,9 @@ namespace WhisperSubs.Providers
                     ActiveAkouJobs[jobId] = 0;
                 }
                 PendingAkouSubmits.TryRemove(pendingSubmit, out _);
-                PluginEvents.Add(PluginEvents.Kind.Sent, audioSeconds > 0
+                PluginEvents.Add(PluginEvents.Kind.Sent, (audioSeconds > 0
                     ? $"Sent {PluginEvents.Clock(audioSeconds)} of audio ({PluginEvents.Size(uploadBytes)}) to akou for {purpose}"
-                    : $"Sent audio to akou for {purpose}");
+                    : $"Sent audio to akou for {purpose}") + $" (akou job {jobId})");
 
                 var jobUrl = jobsEndpoint + "/" + jobId;
                 while (true)

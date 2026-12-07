@@ -672,8 +672,8 @@ namespace WhisperSubs.Api
 
         /// <summary>
         /// whisper-subs jobs the saved akou server is running or holding that this Jellyfin is not waiting on:
-        /// left behind by a restart, so their results would be thrown away. A job that may belong to an upload
-        /// still in flight is left out, so one being submitted at this moment is never mistaken for a leftover.
+        /// left behind by a restart, so their results would be thrown away. Only jobs akou made before this Jellyfin
+        /// started count, so this run's own jobs are never offered for stopping.
         /// </summary>
         [HttpGet("Setup/AkouOrphans")]
         public async Task<ActionResult> GetAkouOrphans()
@@ -717,7 +717,8 @@ namespace WhisperSubs.Api
                 }
             }
 
-            if (stopped > 0) PluginEvents.Add(PluginEvents.Kind.Info, $"Stopped {stopped} leftover akou job(s) that nothing was waiting for", string.Empty);
+            if (stopped > 0) PluginEvents.Add(PluginEvents.Kind.Info,
+                $"Stopped {stopped} leftover akou job(s) that nothing was waiting for: {string.Join(", ", orphans.Select(o => o.Id + " (made " + (o.CreatedAt ?? "?") + ")"))}", string.Empty);
             if (failed.Count > 0) PluginEvents.Add(PluginEvents.Kind.Warning, "Could not stop some leftover akou jobs: " + string.Join("; ", failed), string.Empty);
             return Ok(new { error = failed.Count > 0 ? string.Join("; ", failed) : null, stopped });
         }
@@ -761,15 +762,13 @@ namespace WhisperSubs.Api
                         var created = Str("created_at");
                         if (string.IsNullOrEmpty(id) || !title.StartsWith("whisper-subs", StringComparison.OrdinalIgnoreCase)) continue;
                         if (Providers.RemoteWhisperProvider.ActiveAkouJobs.ContainsKey(id)) continue;
-                        // A job made before this Jellyfin started is always a leftover. A later one is held back
-                        // only while an upload is in flight: it may be that upload's, whose id is not known yet.
+                        // Only a job akou created before this Jellyfin started can be a leftover of an earlier run.
+                        // Anything newer may be this run's own (a retry, the next title, a language check), and
+                        // stopping it would only make the plugin send it again. A minute's allowance covers the two
+                        // machines' clocks disagreeing a little.
                         var hasTime = DateTime.TryParse(created, System.Globalization.CultureInfo.InvariantCulture,
                             System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at);
-                        if (!hasTime || at >= Providers.RemoteWhisperProvider.ProcessStartedUtc)
-                        {
-                            var pending = Providers.RemoteWhisperProvider.PendingAkouSubmits.Values;
-                            if (!hasTime ? pending.Count > 0 : pending.Any(started => at >= started - TimeSpan.FromSeconds(30))) continue;
-                        }
+                        if (!hasTime || at >= Providers.RemoteWhisperProvider.ProcessStartedUtc - TimeSpan.FromMinutes(1)) continue;
                         orphans.Add(new AkouOrphan(id, Str("status") ?? status, created));
                     }
                 }
