@@ -80,6 +80,7 @@ jobs:
           VERSION="${{ steps.v.outputs.version }}"
           mkdir -p release
           cp bin/Release/net9.0/WhisperSubs.dll release/
+          cp Web/thumb.png release/thumb.png
           jq -n --arg version "$VERSION" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg owner "${GITHUB_REPOSITORY_OWNER}" '{
               category: "Subtitles",
               changelog: "",
@@ -93,7 +94,7 @@ jobs:
               version: $version,
               status: "Active",
               autoUpdate: true,
-              imagePath: "",
+              imagePath: "thumb.png",
               assemblies: ["WhisperSubs.dll"]
             }' > release/meta.json
           ZIP="WhisperSubs_${VERSION}.zip"

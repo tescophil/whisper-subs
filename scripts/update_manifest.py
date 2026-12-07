@@ -19,6 +19,8 @@ if not manifest or manifest[0].get("owner") != repo.split("/")[0]:
         "category": "Subtitles",
         "versions": [],
     }]
+# The catalog card's picture (Jellyfin reads imageUrl from the repository manifest).
+manifest[0]["imageUrl"] = f"https://raw.githubusercontent.com/{repo}/main/Web/thumb.png"
 entry = {
     "version": version,
     "changelog": f"https://github.com/{repo}/releases/tag/v{version}",
