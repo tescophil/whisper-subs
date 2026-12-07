@@ -617,6 +617,112 @@ namespace WhisperSubs.Api
             });
         }
 
+        /// <summary>
+        /// whisper-subs jobs the saved akou server is running or holding that this Jellyfin is not waiting on:
+        /// left behind by a restart, so their results would be thrown away. Jobs under two minutes old are left
+        /// out, so one being submitted at this moment is never mistaken for a leftover.
+        /// </summary>
+        [HttpGet("Setup/AkouOrphans")]
+        public async Task<ActionResult> GetAkouOrphans()
+        {
+            var (error, orphans) = await FindAkouOrphansAsync();
+            return Ok(new { error, jobs = orphans.Select(o => new { id = o.Id, status = o.Status, createdAt = o.CreatedAt }) });
+        }
+
+        /// <summary>Stops (deletes) the leftover jobs <see cref="GetAkouOrphans"/> lists.</summary>
+        [HttpPost("Setup/AkouOrphans/Stop")]
+        public async Task<ActionResult> StopAkouOrphans()
+        {
+            var (error, orphans) = await FindAkouOrphansAsync();
+            if (error != null) return Ok(new { error, stopped = 0 });
+            var row = AkouRowForOrphans();
+            var (probeError, pinned) = await ResolveProbeAddressesAsync(row!.ApiUrl);
+            if (probeError != null) return Ok(new { error = probeError, stopped = 0 });
+
+            var baseUrl = row.ApiUrl.Trim().TrimEnd('/');
+            using var handler = CreatePinnedProbeHandler(pinned, TimeSpan.FromSeconds(8));
+            using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            var stopped = 0;
+            var failed = new List<string>();
+            foreach (var job in orphans)
+            {
+                try
+                {
+                    using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Delete, baseUrl + "/v1/jobs/" + Uri.EscapeDataString(job.Id))
+                    {
+                        // akou answers a body-less DELETE with 415.
+                        Content = new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+                    };
+                    request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", row.ApiKey.Trim());
+                    using var response = await http.SendAsync(request);
+                    if (response.IsSuccessStatusCode || response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone) stopped++;
+                    else failed.Add($"{job.Id}: HTTP {(int)response.StatusCode}");
+                }
+                catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException)
+                {
+                    failed.Add($"{job.Id}: {ex.Message}");
+                }
+            }
+
+            if (stopped > 0) PluginEvents.Add(PluginEvents.Kind.Info, $"Stopped {stopped} leftover akou job(s) that nothing was waiting for", string.Empty);
+            if (failed.Count > 0) PluginEvents.Add(PluginEvents.Kind.Warning, "Could not stop some leftover akou jobs: " + string.Join("; ", failed), string.Empty);
+            return Ok(new { error = failed.Count > 0 ? string.Join("; ", failed) : null, stopped });
+        }
+
+        private static Configuration.WhisperWorker? AkouRowForOrphans()
+            => Plugin.Instance?.Configuration?.Workers?.FirstOrDefault(w =>
+                w.Enabled && !string.IsNullOrWhiteSpace(w.ApiUrl) && !string.IsNullOrWhiteSpace(w.ApiKey)
+                && string.Equals((w.Dialect ?? string.Empty).Trim(), "akou", StringComparison.OrdinalIgnoreCase));
+
+        private sealed record AkouOrphan(string Id, string Status, string? CreatedAt);
+
+        [ExcludeFromCodeCoverage(Justification = "HTTP I/O against the admin's akou")]
+        private async Task<(string? Error, List<AkouOrphan> Orphans)> FindAkouOrphansAsync()
+        {
+            var orphans = new List<AkouOrphan>();
+            var row = AkouRowForOrphans();
+            if (row == null) return ("No akou server is set up.", orphans);
+            var (probeError, pinned) = await ResolveProbeAddressesAsync(row.ApiUrl);
+            if (probeError != null) return (probeError, orphans);
+
+            var baseUrl = row.ApiUrl.Trim().TrimEnd('/');
+            using var handler = CreatePinnedProbeHandler(pinned, TimeSpan.FromSeconds(8));
+            using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+            try
+            {
+                foreach (var status in new[] { "running", "queued" })
+                {
+                    using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, baseUrl + "/v1/jobs?limit=200&status=" + status);
+                    request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", row.ApiKey.Trim());
+                    using var response = await http.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+                    var body = await Providers.RemoteWhisperProvider.ReadUtf8BoundedAsync(response.Content, 1024 * 1024, CancellationToken.None);
+                    if (!response.IsSuccessStatusCode) return ($"akou answered HTTP {(int)response.StatusCode} when asked for its jobs.", orphans);
+
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    if (!doc.RootElement.TryGetProperty("jobs", out var jobs) || jobs.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
+                    foreach (var j in jobs.EnumerateArray())
+                    {
+                        string? Str(string name) => j.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+                        var id = Str("id");
+                        var title = Str("title") ?? string.Empty;
+                        var created = Str("created_at");
+                        if (string.IsNullOrEmpty(id) || !title.StartsWith("whisper-subs", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (Providers.RemoteWhisperProvider.ActiveAkouJobs.ContainsKey(id)) continue;
+                        if (DateTime.TryParse(created, System.Globalization.CultureInfo.InvariantCulture,
+                                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                            && DateTime.UtcNow - at < TimeSpan.FromMinutes(2)) continue;
+                        orphans.Add(new AkouOrphan(id, Str("status") ?? status, created));
+                    }
+                }
+
+                return (null, orphans);
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                return ($"Could not read akou's jobs: {ex.Message}", orphans);
+            }
+        }
+
         [ExcludeFromCodeCoverage(Justification = "HTTP I/O against the admin's akou; the verdict is the unit-tested AkouServerCheck.Evaluate")]
         private static async Task<Providers.AkouCheckResult> CheckAkouAsync(string url, string? key, System.Net.IPAddress[] pinned)
         {

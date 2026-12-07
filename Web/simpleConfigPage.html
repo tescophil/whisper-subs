@@ -118,6 +118,10 @@
                     <div class="ws-card">
                         <h2>Transcription server</h2>
                         <div id="stServer" class="ws-dim">Checking…</div>
+                        <div id="stOrphans" class="ws-note" style="display:none; margin-top:0.9em;">
+                            <div id="stOrphansText" style="margin-bottom:0.6em;"></div>
+                            <button is="emby-button" type="button" class="raised" id="stOrphansStop"><span>Stop them</span></button>
+                        </div>
                     </div>
 
                     <div class="ws-card">
@@ -498,7 +502,11 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     $$('.ws-tab').forEach(function (s) { s.classList.toggle('active', s.getAttribute('data-tab') === id); });
                     $('#wsSaveBar').style.display = (id === 'settings' || fieldTabIsAdv(id)) ? '' : 'none';
                     stopTimers();
-                    if (id === 'status') { pollStatus(); checkServer(); state.timers.status = setInterval(pollStatus, 3000); }
+                    if (id === 'status') {
+                        pollStatus(); checkServer();
+                        state.timers.status = setInterval(pollStatus, 3000);
+                        state.timers.orphans = setInterval(function () { if (engine() === 'remote') checkOrphans(); }, 30000);
+                    }
                     if (id === 'log') startLogTab();
                 }
                 function stopTimers() {
@@ -606,6 +614,23 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     }).catch(function () { });
                 }
 
+                // akou jobs from WhisperSubs that nothing here waits for any more (left by a restart).
+                function checkOrphans() {
+                    return req('GET', 'Plugins/WhisperSubs/Setup/AkouOrphans').then(function (r) {
+                        var jobs = (r && r.jobs) || [];
+                        var box = $('#stOrphans');
+                        if (!jobs.length) { box.style.display = 'none'; return; }
+                        var running = jobs.filter(function (j) { return j.status === 'running'; }).length;
+                        var waiting = jobs.length - running;
+                        var parts = [];
+                        if (running) parts.push(running + ' running');
+                        if (waiting) parts.push(waiting + ' waiting');
+                        $('#stOrphansText').textContent = 'akou is still working on ' + jobs.length + ' WhisperSubs job(s) (' + parts.join(', ')
+                            + ') that nothing is waiting for any more, usually left over from before Jellyfin restarted. Their results would be thrown away, and meanwhile they keep akou busy.';
+                        box.style.display = '';
+                    }).catch(function () { $('#stOrphans').style.display = 'none'; });
+                }
+
                 function checkServer() {
                     var box = $('#stServer');
                     ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
@@ -625,10 +650,11 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                             box.className = '';
                             box.textContent = '';
                             if (r && r.ok) {
+                                checkOrphans();
                                 box.appendChild(el('span', { cls: 'ws-ok', text: '● ' }));
                                 box.appendChild(document.createTextNode('akou ' + (r.version || '') + ' at ' + row.ApiUrl + ' is ready'
                                     + (r.translates ? ' and can translate into English.' : '.')
-                                    + (r.queueDepth ? ' akou itself has ' + r.queueDepth + ' job(s) running or waiting. When WhisperSubs is idle, those come from another app, or are left over from before Jellyfin restarted.' : '')));
+                                    + (r.queueDepth ? ' It has ' + r.queueDepth + ' job(s) running or waiting, from any app that uses it.' : '')));
                             } else {
                                 box.appendChild(el('span', { cls: 'ws-bad', text: '● ' }));
                                 box.appendChild(document.createTextNode(row.ApiUrl + ': ' + ((r && r.problems && r.problems.length) ? r.problems.join(' ') : (r && r.message) || 'not working')));
@@ -1008,6 +1034,16 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         .catch(function (err) { Dashboard.alert('Failed: ' + err.message); });
                 });
                 buildChips();
+                $('#stOrphansStop').addEventListener('click', function () {
+                    var btn = this; btn.disabled = true;
+                    req('POST', 'Plugins/WhisperSubs/Setup/AkouOrphans/Stop').then(function (r) {
+                        Dashboard.alert(r && r.error
+                            ? 'Stopped ' + (r.stopped || 0) + '. Some could not be stopped: ' + r.error
+                            : 'Stopped ' + ((r && r.stopped) || 0) + ' leftover job(s) on akou.');
+                        return checkOrphans();
+                    }).catch(function (e) { Dashboard.alert('Could not stop them: ' + e.message); })
+                      .then(function () { btn.disabled = false; });
+                });
                 $('#evSearch').addEventListener('input', renderEvents);
                 $('#lgRaw').addEventListener('change', startLogTab);
                 $('#evClear').addEventListener('click', function () {

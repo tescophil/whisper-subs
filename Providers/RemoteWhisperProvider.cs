@@ -1210,6 +1210,12 @@ namespace WhisperSubs.Providers
         internal double AkouWindowSeconds => _akou.WindowSeconds;
 
         private const int MaxAkouJobBytes = 256 * 1024;
+
+        /// <summary>
+        /// The akou jobs this Jellyfin process is waiting on right now. Any whisper-subs job akou still runs
+        /// or holds that is not in here was left behind (by a restart, say): the Status tab offers to stop it.
+        /// </summary>
+        internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ActiveAkouJobs = new(StringComparer.Ordinal);
         private static readonly Regex AkouJobIdRegex = new("^[A-Za-z0-9_-]{1,128}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -1693,6 +1699,7 @@ namespace WhisperSubs.Providers
                     }
                     using var submit = new HttpRequestMessage(HttpMethod.Post, jobsEndpoint) { Content = content };
                     jobId = ParseAkouJob(await SendForBodyAsync(submit, MaxAkouJobBytes, timeoutCts.Token).ConfigureAwait(false)).Id;
+                    ActiveAkouJobs[jobId] = 0;
                 }
                 PluginEvents.Add(PluginEvents.Kind.Sent, audioSeconds > 0
                     ? $"Sent {PluginEvents.Clock(audioSeconds)} of audio ({PluginEvents.Size(uploadBytes)}) to akou for {purpose}"
@@ -1746,7 +1753,11 @@ namespace WhisperSubs.Providers
             }
             finally
             {
-                if (jobId != null) await DeleteAkouJobAsync(jobsEndpoint + "/" + jobId).ConfigureAwait(false);
+                if (jobId != null)
+                {
+                    await DeleteAkouJobAsync(jobsEndpoint + "/" + jobId).ConfigureAwait(false);
+                    ActiveAkouJobs.TryRemove(jobId, out _);
+                }
             }
         }
 
