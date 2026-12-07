@@ -43,7 +43,7 @@ public class AkouWorkerTests
             Assert.Equal("whisper-subs", akou.SubmittedFields["title"]);
             Assert.Contains("GET /v1/jobs/job_1/result?format=json", akou.Calls);
             Assert.Equal("DELETE /v1/jobs/job_1", akou.Calls.Last());
-            Assert.All(akou.Calls.Where(c => c.StartsWith("GET /v1/jobs/job_1?", StringComparison.Ordinal)), c => Assert.EndsWith("?wait=60", c));
+            Assert.All(akou.Calls.Where(c => c.StartsWith("GET /v1/jobs/job_1?", StringComparison.Ordinal)), c => Assert.EndsWith("?wait=10", c));
         }
         finally
         {
