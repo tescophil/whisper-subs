@@ -8,6 +8,14 @@
     "category": "Subtitles",
     "versions": [
       {
+        "version": "4.18.0.119",
+        "changelog": "https://github.com/tescophil/whisper-subs/releases/tag/v4.18.0.119",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/tescophil/whisper-subs/releases/download/v4.18.0.119/WhisperSubs_4.18.0.119.zip",
+        "checksum": "c3c9e39dd0b52635d6454c1efb7ac752",
+        "timestamp": "2026-12-07T13:21:05Z"
+      },
+      {
         "version": "4.18.0.118",
         "changelog": "https://github.com/tescophil/whisper-subs/releases/tag/v4.18.0.118",
         "targetAbi": "10.11.0.0",
