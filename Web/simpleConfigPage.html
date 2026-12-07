@@ -243,7 +243,9 @@
   -e AKOU_BEHIND_PROXY=true -p 8476:8476 \
   -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.0
 docker exec akou akou models pull best
+docker exec akou akou models pull fast
 docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
+                            <p style="font-size:0.9em;"><code>best</code> is Qwen3-ASR, the most accurate. <code>fast</code> is Parakeet, several times faster on a CPU, for English and 24 other European languages. Pull both, then choose between them under <b>Model</b> below. Either can be skipped if you won't use it.</p>
                             <p style="font-size:0.9em;">Leave akou's <code>server.public_host</code> empty so it accepts its IP address. akou has no TLS, so keep the port on your own network.</p>
                         </details>
                     </div>
