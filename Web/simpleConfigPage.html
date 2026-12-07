@@ -79,7 +79,8 @@
             .ws-engine b { display: block; font-weight: 600; }
             .ws-engine small { display: block; opacity: 0.65; margin-top: 0.15em; }
             @media (max-width: 600px) { .ws-engines { grid-template-columns: 1fr; } }
-                        /* save bar */
+            .ws-server { margin-top: 1.1em; padding-top: 0.9em; border-top: 1px solid rgba(255,255,255,0.08); font-size: 0.9em; opacity: 0.85; }
+            /* save bar */
             .ws-savebar { position: sticky; bottom: 0; padding: 0.9em 0; display: flex; gap: 0.6em; align-items: center; background: linear-gradient(transparent, rgba(16,16,16,0.95) 30%); }
             .ws-savebar .ws-dirty { font-size: 0.85em; opacity: 0.75; }
         </style>
@@ -113,20 +114,11 @@
                             <div class="ws-stat" id="stTaskWrap" style="display:none;"><b id="stTask">–</b><span>titles checked by the daily task</span></div>
                         </div>
                         <div id="stErr" class="ws-note" style="display:none; border-left-color:#E05555; background:rgba(224,85,85,0.08);"></div>
-                    </div>
-
-                    <div class="ws-card">
-                        <h2>Transcription server</h2>
-                        <div id="stServer" class="ws-dim">Checking…</div>
+                        <div class="ws-server" id="stServer">Checking the transcription server…</div>
                         <div id="stOrphans" class="ws-note" style="display:none; margin-top:0.9em;">
                             <div id="stOrphansText" style="margin-bottom:0.6em;"></div>
                             <button is="emby-button" type="button" class="raised" id="stOrphansStop"><span>Stop them</span></button>
                         </div>
-                    </div>
-
-                    <div class="ws-card">
-                        <h2>Working now</h2>
-                        <table class="ws-table"><thead><tr><th>Worker</th><th>Busy</th><th>Title</th></tr></thead><tbody id="stWorkers"></tbody></table>
                     </div>
 
                     <div class="ws-card">
@@ -585,17 +577,6 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         var err = $('#stErr');
                         if (q.lastError) { err.textContent = 'Last error: ' + q.lastError; err.style.display = ''; } else err.style.display = 'none';
 
-                        var wb = $('#stWorkers'); wb.innerHTML = '';
-                        (q.workers || []).forEach(function (w) {
-                            var items = (w.current || []).join(', ');
-                            wb.appendChild(el('tr', null, [
-                                el('td', null, [w.name || w.id, ' ', el('span', { cls: 'ws-pill', text: w.isLocal ? 'this server' : 'remote' })]),
-                                el('td', { text: (w.inFlight || 0) + ' / ' + (w.maxConcurrency || 1) }),
-                                el('td', { cls: items ? '' : 'ws-dim', text: items || 'idle' })
-                            ]));
-                        });
-                        if (!(q.workers || []).length) wb.appendChild(el('tr', null, [el('td', { colspan: '3', cls: 'ws-empty', text: 'No workers yet. They appear once the first job starts.' })]));
-
                         var pb = $('#stPending'); pb.innerHTML = '';
                         (q.pending || []).forEach(function (p) {
                             var lang = p.target ? ('→ ' + p.target) : (p.language || 'auto');
@@ -655,7 +636,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         var remote = !!(row && row.ApiUrl && row.Enabled !== false);
                         if (!remote) {
                             return req('GET', 'Plugins/WhisperSubs/Setup/Status').then(function (st) {
-                                box.className = ''; box.textContent = '';
+                                box.className = 'ws-server'; box.textContent = '';
                                 var ready = st && (st.BinaryFound || st.binaryFound) && (st.ModelFound || st.modelFound);
                                 box.appendChild(el('span', { cls: ready ? 'ws-ok' : 'ws-warn', text: '● ' }));
                                 box.appendChild(document.createTextNode(ready
@@ -664,14 +645,14 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                             });
                         }
                         return req('POST', 'Plugins/WhisperSubs/Setup/TestAkou', { url: row.ApiUrl, key: row.ApiKey || '' }).then(function (r) {
-                            box.className = '';
+                            box.className = 'ws-server';
                             box.textContent = '';
                             if (r && r.ok) {
                                 checkOrphans();
                                 box.appendChild(el('span', { cls: 'ws-ok', text: '● ' }));
-                                box.appendChild(document.createTextNode('akou ' + (r.version || '') + ' at ' + row.ApiUrl + ' is ready'
-                                    + (r.translates ? ' and can translate into English.' : '.')
-                                    + (r.queueDepth ? ' It has ' + r.queueDepth + ' job(s) running or waiting, from any app that uses it.' : '')));
+                                box.appendChild(document.createTextNode('akou ' + (r.version || '') + ' at ' + row.ApiUrl + ': ready'
+                                    + (r.translates ? ' · translates into English' : '')
+                                    + ' · ' + (r.queueDepth ? r.queueDepth + ' job(s) on the server, from any app' : 'no jobs on the server')));
                             } else {
                                 box.appendChild(el('span', { cls: 'ws-bad', text: '● ' }));
                                 box.appendChild(document.createTextNode(row.ApiUrl + ': ' + ((r && r.problems && r.problems.length) ? r.problems.join(' ') : (r && r.message) || 'not working')));
