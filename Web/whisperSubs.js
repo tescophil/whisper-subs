@@ -268,14 +268,22 @@
         return m ? decodeURIComponent(m[1]) : null;
     }
 
+    // The button row of the item page on screen. While Jellyfin animates from one page to the next both are
+    // in the document and neither is hidden yet; the new one is added after the old, so the last one wins.
     function detailRow() {
-        var page = document.querySelector('.itemDetailPage:not(.hide), .detailPage:not(.hide), .libraryPage:not(.hide)');
-        if (!page) return null;
-        return page.querySelector('.mainDetailButtons, .detailButtons, .itemActionsBottom, .detailButtonsContainer');
+        var pages = document.querySelectorAll('.itemDetailPage:not(.hide), .detailPage:not(.hide), .libraryPage:not(.hide)');
+        for (var i = pages.length - 1; i >= 0; i--) {
+            var row = pages[i].querySelector('.mainDetailButtons, .detailButtons, .itemActionsBottom, .detailButtonsContainer');
+            if (row) return row;
+        }
+        return null;
     }
 
     function renderNote() {
         var row = detailRow();
+        // A note left on a page that is no longer the one on screen goes.
+        var all = document.querySelectorAll('.whisperSubsNote');
+        for (var i = 0; i < all.length; i++) if (!row || all[i].parentNode !== row) all[i].remove();
         if (!row) return;
         var note = row.querySelector('.whisperSubsNote');
         var show = watch && watch.text && pageItemId() === watch.itemId;
@@ -408,7 +416,8 @@
         // Cheap early exit on pages that are not an item's page.
         if ((window.location.hash || '').indexOf('id=') === -1 && !watch) return;
         onPageChange();
-    }).observe(document.body, { childList: true, subtree: true });
+    // class too: Jellyfin swaps pages by toggling "hide", which adds and removes no nodes.
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     onPageChange();
 
     console.log('[WhisperSubs] client script loaded');
