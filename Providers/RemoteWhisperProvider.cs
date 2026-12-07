@@ -1487,7 +1487,7 @@ namespace WhisperSubs.Providers
                 }
                 _akouTranslates = translates;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning("Could not read {Endpoint}/v1/server: {Error}", UpstreamErrorSanitizer.SanitizeEndpoint(_apiUrl), ex.Message);
             }
@@ -1730,7 +1730,7 @@ namespace WhisperSubs.Providers
                 PluginEvents.Add(PluginEvents.Kind.Received, $"Received {purpose} from akou ({PluginEvents.Size(System.Text.Encoding.UTF8.GetByteCount(result))}) after {PluginEvents.Duration(took)}{speed}");
                 return result;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 PluginEvents.Add(PluginEvents.Kind.Failed, $"akou {purpose} failed: {ex.Message}");
                 throw;
