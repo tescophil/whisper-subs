@@ -450,6 +450,32 @@ namespace WhisperSubs.Controller
             public System.DateTime WindowStartedUtc { get; init; }
             /// <summary>Wall-clock seconds per second of audio, from earlier pieces; null before the first.</summary>
             public double? SecondsPerAudioSecond { get; init; }
+            /// <summary>Seconds of this piece the server says it has transcribed (akou's progress); null if unknown.</summary>
+            public double? WindowDoneSeconds { get; init; }
+            /// <summary>The server's stage for this piece: decode, diarize or transcribe.</summary>
+            public string? RemoteStage { get; init; }
+            /// <summary>When the server last reported progress.</summary>
+            public System.DateTime? RemoteUpdatedUtc { get; init; }
+        }
+
+        /// <summary>A remote server's progress on the current piece, as it reports it while the job runs.</summary>
+        public void ReportRemoteProgress(string stage, double doneSeconds, double? totalSeconds)
+        {
+            var tp = _titleProgress;
+            if (tp == null) return;
+            var piece = tp.WindowEndSeconds - tp.DoneSeconds;
+            _titleProgress = new TitleProgress
+            {
+                ItemName = tp.ItemName,
+                DoneSeconds = tp.DoneSeconds,
+                WindowEndSeconds = tp.WindowEndSeconds,
+                DurationSeconds = tp.DurationSeconds,
+                WindowStartedUtc = tp.WindowStartedUtc,
+                SecondsPerAudioSecond = tp.SecondsPerAudioSecond,
+                WindowDoneSeconds = System.Math.Clamp(doneSeconds, 0, piece > 0 ? piece : (totalSeconds ?? doneSeconds)),
+                RemoteStage = stage,
+                RemoteUpdatedUtc = System.DateTime.UtcNow
+            };
         }
 
         private volatile TitleProgress? _titleProgress;

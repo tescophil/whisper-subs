@@ -532,12 +532,29 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     var t = q.titleProgress;
                     if (t && t.durationSeconds > 0) {
                         var piece = Math.max(0, t.windowEndSeconds - t.doneSeconds);
-                        var rate = t.secondsPerAudioSecond;
-                        var inPiece = rate ? Math.min(piece * 0.97, t.windowElapsedSeconds / rate) : 0;
+                        var inPiece = 0, rate = t.secondsPerAudioSecond, live = t.windowDoneSeconds != null;
+                        if (live) {
+                            // akou says how far it is through this piece. Its own pace on this piece is the best
+                            // guess of time left once it has done a little; earlier pieces' pace before that.
+                            if (t.windowDoneSeconds >= 20 && t.windowElapsedSeconds > 0) {
+                                var pace = t.windowElapsedSeconds / t.windowDoneSeconds;
+                                rate = rate ? (rate + pace) / 2 : pace;
+                            }
+                            inPiece = t.windowDoneSeconds;
+                            // Between akou's updates, creep on at that pace, never past the next ~30 s.
+                            if (rate && t.updatedSecondsAgo > 0) inPiece += Math.min(30, t.updatedSecondsAgo / rate);
+                            inPiece = Math.min(inPiece, piece * 0.99);
+                        } else if (rate) {
+                            inPiece = Math.min(piece * 0.97, t.windowElapsedSeconds / rate);
+                        }
                         var done = Math.min(t.durationSeconds, t.doneSeconds + inPiece);
-                        var text = clock(done) + ' of ' + clock(t.durationSeconds) + ' transcribed';
+                        var text;
+                        if (t.stage === 'decode') text = 'akou is reading the audio for ' + clock(t.doneSeconds) + '–' + clock(t.windowEndSeconds);
+                        else if (t.stage === 'diarize') text = 'akou is working out who speaks when';
+                        else text = clock(done) + ' of ' + clock(t.durationSeconds) + ' transcribed';
                         if (rate) text += ' · ' + roughly((t.durationSeconds - done) * rate) + ' left';
-                        else text += ' · working on ' + clock(t.doneSeconds) + '–' + clock(t.windowEndSeconds) + ', time left shown after this piece';
+                        else if (!live) text += ' · working on ' + clock(t.doneSeconds) + '–' + clock(t.windowEndSeconds) + ', time left shown after this piece';
+                        else text += ' · time left shown shortly';
                         return { pct: Math.round(100 * done / t.durationSeconds), text: text };
                     }
                     if (q.fileProgress > 0) return { pct: Math.min(100, Math.round(q.fileProgress)), text: Math.round(q.fileProgress) + '%' };

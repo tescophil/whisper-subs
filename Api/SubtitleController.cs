@@ -490,7 +490,10 @@ namespace WhisperSubs.Api
                 windowEndSeconds = tp.WindowEndSeconds,
                 durationSeconds = tp.DurationSeconds,
                 windowElapsedSeconds = elapsed,
-                secondsPerAudioSecond = tp.SecondsPerAudioSecond
+                secondsPerAudioSecond = tp.SecondsPerAudioSecond,
+                windowDoneSeconds = tp.WindowDoneSeconds,
+                stage = tp.RemoteStage,
+                updatedSecondsAgo = tp.RemoteUpdatedUtc is { } u ? (DateTime.UtcNow - u).TotalSeconds : (double?)null
             };
         }
 

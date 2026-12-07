@@ -1256,7 +1256,7 @@ namespace WhisperSubs.Providers
                     : BuildAkouJobFields(_model, language, _akou.Priority, _akou.Languages);
                 var purpose = translate ? "an English translation" : $"transcription ({language})";
                 var body = await RunAkouJobAsync(uploadPath, effectiveCodec, sourceAudioBytes, fields, "?format=json", cancellationToken,
-                    purpose, SourceAudioDurationSeconds(sourceAudioBytes), uploadBytes).ConfigureAwait(false);
+                    purpose, SourceAudioDurationSeconds(sourceAudioBytes), uploadBytes, reportProgress: true).ConfigureAwait(false);
                 foreach (var warning in AkouWarnings(body))
                 {
                     _logger.LogInformation("akou: {Warning}", warning);
@@ -1683,8 +1683,10 @@ namespace WhisperSubs.Providers
         /// </summary>
         private async Task<string> RunAkouJobAsync(string uploadPath, string codec, long sourceAudioBytes,
             IReadOnlyList<(string Name, string Value)> fields, string resultQuery, CancellationToken cancellationToken,
-            string purpose = "a job", double audioSeconds = 0, long uploadBytes = 0)
+            string purpose = "a job", double audioSeconds = 0, long uploadBytes = 0, bool reportProgress = false)
         {
+            string? lastStage = null;
+            var lastQuarter = 0;
             var submittedAt = DateTime.UtcNow;
             DateTime? startedAt = null;
             var pendingSubmit = Guid.NewGuid();
@@ -1720,8 +1722,35 @@ namespace WhisperSubs.Providers
                 var jobUrl = jobsEndpoint + "/" + jobId;
                 while (true)
                 {
-                    using var poll = new HttpRequestMessage(HttpMethod.Get, jobUrl + "?wait=60");
-                    var job = ParseAkouJob(await SendForBodyAsync(poll, MaxAkouJobBytes, timeoutCts.Token).ConfigureAwait(false));
+                    // A short long-poll: akou answers at once when the job ends, and otherwise every 10 s with
+                    // its progress, which the status page shows.
+                    using var poll = new HttpRequestMessage(HttpMethod.Get, jobUrl + "?wait=10");
+                    var pollBody = await SendForBodyAsync(poll, MaxAkouJobBytes, timeoutCts.Token).ConfigureAwait(false);
+                    var job = ParseAkouJob(pollBody);
+                    if (job.Status == "running" && ParseAkouProgress(pollBody) is { } progress)
+                    {
+                        if (reportProgress) SubtitleQueueService.Instance.ReportRemoteProgress(progress.Stage, progress.Done, progress.Total);
+                        if (progress.Stage != lastStage)
+                        {
+                            lastStage = progress.Stage;
+                            PluginEvents.Add(PluginEvents.Kind.Info, progress.Stage switch
+                            {
+                                "decode" => "akou is reading the audio",
+                                "diarize" => "akou is working out who speaks when",
+                                _ => "akou is transcribing",
+                            });
+                        }
+                        var length = progress.Total ?? audioSeconds;
+                        if (reportProgress && progress.Stage == "transcribe" && length > 0)
+                        {
+                            var quarter = (int)Math.Floor(4 * progress.Done / length);
+                            if (quarter > lastQuarter && quarter < 4)
+                            {
+                                lastQuarter = quarter;
+                                PluginEvents.Add(PluginEvents.Kind.Info, $"akou has transcribed {quarter * 25}% of this piece ({PluginEvents.Clock(progress.Done)} of {PluginEvents.Clock(length)})");
+                            }
+                        }
+                    }
                     if (!started && job.Status != "queued")
                     {
                         // From here the job runs: hold it to the realtime deadline, as any other worker.
@@ -1838,6 +1867,29 @@ namespace WhisperSubs.Providers
         /// Reads an akou job: its id, status and error message. The id goes into later URLs, so anything
         /// but a plain token is refused. Pure.
         /// </summary>
+        /// <summary>
+        /// A running akou job's <c>progress</c>: its stage (decode, diarize, transcribe), the seconds of audio
+        /// transcribed so far and the audio's length (null while akou still reads the file). Nothing for a job
+        /// that is not running, an older akou, or anything unreadable. Pure.
+        /// </summary>
+        internal static (string Stage, double Done, double? Total)? ParseAkouProgress(string json)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(json);
+                if (!document.RootElement.TryGetProperty("progress", out var p) || p.ValueKind != JsonValueKind.Object) return null;
+                var stage = p.TryGetProperty("stage", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString() : null;
+                var done = p.TryGetProperty("done_s", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetDouble() : 0;
+                double? total = p.TryGetProperty("total_s", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null;
+                if (string.IsNullOrEmpty(stage)) return null;
+                return (stage!, Math.Max(0, done), total);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
         internal static (string Id, string Status, string? Error) ParseAkouJob(string json)
         {
             try
