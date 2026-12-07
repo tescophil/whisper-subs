@@ -136,6 +136,19 @@
         return check;
     }
 
+    // Why the ⋮ entry can't be used for this title, or null when it can. A season or a show always can:
+    // it queues the episodes not yet in hand, and skips the rest. A single title can't while it is queued
+    // or being made, or once it has subtitles.
+    function menuBusyText(itemId, mode) {
+        if (mode !== 'admin') return inHandText(itemId, mode);
+        return getQueueState(itemId).then(function (st) {
+            if (!st || st.container) return null;
+            if ((st.queued || 0) + (st.running || 0)) return 'Subtitles requested';
+            if (st.hasSubtitles) return 'Already has subtitles';
+            return null;
+        });
+    }
+
     function createMenuItem(itemId, mode, busyText) {
         var label = busyText || (mode === 'admin' ? 'Generate Subtitles' : 'Request Subtitles');
 
@@ -179,7 +192,7 @@
         resolveMode().then(function (info) {
             if (info.mode === 'none') return null;
             // A failed check leaves the entry usable: the server refuses a true duplicate anyway.
-            return inHandText(itemId, info.mode).catch(function () { return null; })
+            return menuBusyText(itemId, info.mode).catch(function () { return null; })
                 .then(function (busy) { return { mode: info.mode, busy: busy }; });
         }).then(function (info) {
             if (!info) return;
@@ -271,10 +284,12 @@
     // The button row of the item page on screen. While Jellyfin animates from one page to the next both are
     // in the document and neither is hidden yet; the new one is added after the old, so the last one wins.
     function detailRow() {
-        var pages = document.querySelectorAll('.itemDetailPage:not(.hide), .detailPage:not(.hide), .libraryPage:not(.hide)');
-        for (var i = pages.length - 1; i >= 0; i--) {
-            var row = pages[i].querySelector('.mainDetailButtons, .detailButtons, .itemActionsBottom, .detailButtonsContainer');
-            if (row) return row;
+        var rows = document.querySelectorAll('.mainDetailButtons, .detailButtons, .itemActionsBottom, .detailButtonsContainer');
+        for (var i = rows.length - 1; i >= 0; i--) {
+            var r = rows[i];
+            if (r.closest('.hide')) continue;
+            if (r.getClientRects().length === 0) continue; // not laid out: on a page that isn't shown
+            return r;
         }
         return null;
     }
@@ -390,10 +405,13 @@
 
     // Jellyfin rebuilds the detail DOM on each SPA navigation: keep the note attached and start
     // watching whatever title is on screen (one check; the note only appears if work is in progress).
+    // Throttled, not debounced: Jellyfin's pages change the DOM almost constantly (images, clocks), and a
+    // debounce that every change restarts may never run.
     var detailTimer = null;
     function onPageChange() {
-        if (detailTimer) clearTimeout(detailTimer);
+        if (detailTimer) return;
         detailTimer = setTimeout(function () {
+            detailTimer = null;
             var id = pageItemId();
             if (!id || !detailRow()) {
                 if (watch && !id) stopWatch();
@@ -410,6 +428,10 @@
             }
         }, 200);
     }
+    // A safety net: once a second while on an item's page, make sure the note is on the row on screen.
+    setInterval(function () {
+        if ((window.location.hash || '').indexOf('id=') !== -1 || watch) onPageChange();
+    }, 1000);
     window.addEventListener('hashchange', onPageChange);
     window.addEventListener('popstate', onPageChange);
     new MutationObserver(function () {

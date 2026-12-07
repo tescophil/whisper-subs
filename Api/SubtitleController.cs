@@ -233,7 +233,19 @@ namespace WhisperSubs.Api
                 }
 
                 var (queued, running) = SubtitleQueueService.Instance.ItemState(ids);
-                return Ok(new { queued, running, items = ids.Count });
+
+                // For a single title, whether it already has a subtitle the item page should not offer to
+                // make again: any text subtitle (not a forced-only one), WhisperSubs' own included.
+                var hasSubtitles = false;
+                if (!item.IsFolder)
+                {
+                    var config = Plugin.Instance.Configuration;
+                    hasSubtitles = SubtitleStreamReader.GetSubtitleStreams(item).Any(st =>
+                        !(config.IgnoreForcedSubtitles && st.IsForced)
+                        && (config.CountImageSubtitlesAsPresent || st.IsTextSubtitle));
+                }
+
+                return Ok(new { queued, running, items = ids.Count, container = item.IsFolder, hasSubtitles });
             }
             catch (Exception ex)
             {
