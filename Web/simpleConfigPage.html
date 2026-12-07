@@ -72,6 +72,13 @@
             .ws-chips { display: flex; flex-wrap: wrap; gap: 0.4em; }
             .ws-chip { cursor: pointer; font-size: 0.8em; font-weight: 600; padding: 0.3em 0.75em; border-radius: 1em; border: 1px solid currentColor; background: none; font-family: inherit; opacity: 0.95; }
             .ws-chip.off { opacity: 0.35; text-decoration: line-through; }
+            .ws-engines { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8em; }
+            .ws-engine { display: flex; gap: 0.7em; align-items: flex-start; padding: 0.9em 1em; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; cursor: pointer; }
+            .ws-engine:has(input:checked) { border-color: #00a4dc; background: rgba(0,164,220,0.08); }
+            .ws-engine input { margin-top: 0.25em; accent-color: #00a4dc; }
+            .ws-engine b { display: block; font-weight: 600; }
+            .ws-engine small { display: block; opacity: 0.65; margin-top: 0.15em; }
+            @media (max-width: 600px) { .ws-engines { grid-template-columns: 1fr; } }
                         /* save bar */
             .ws-savebar { position: sticky; bottom: 0; padding: 0.9em 0; display: flex; gap: 0.6em; align-items: center; background: linear-gradient(transparent, rgba(16,16,16,0.95) 30%); }
             .ws-savebar .ws-dirty { font-size: 0.85em; opacity: 0.75; }
@@ -165,32 +172,12 @@
                 <!-- ═════════════ SETTINGS ═════════════ -->
                 <section class="ws-tab" data-tab="settings">
                     <div class="ws-card">
-                        <h2>Transcription server (akou)</h2>
-                        <div class="inputContainer">
-                            <input is="emby-input" type="text" id="cfAkouUrl" label="Server address" placeholder="http://192.168.1.50:8476" autocomplete="off" spellcheck="false" />
-                            <div class="fieldDescription">IP or hostname and port of the akou machine, with no <code>/v1</code> on the end.</div>
+                        <h2>Transcription service</h2>
+                        <div class="ws-engines">
+                            <label class="ws-engine"><input type="radio" name="wsEngine" value="local" id="cfEngLocal" /><span><b>Local engine</b><small>Whisper or Qwen3-ASR running on this Jellyfin server</small></span></label>
+                            <label class="ws-engine"><input type="radio" name="wsEngine" value="remote" id="cfEngRemote" /><span><b>Remote engine</b><small>An akou server on another machine</small></span></label>
                         </div>
-                        <div class="inputContainer">
-                            <input is="emby-input" type="password" id="cfAkouKey" label="API key" placeholder="ak_…" autocomplete="new-password" spellcheck="false" maxlength="256" />
-                            <div class="fieldDescription">Create one on the akou machine with <code>akou keys create --name whisper-subs --scope jobs</code></div>
-                        </div>
-                        <div class="ws-row">
-                            <button is="emby-button" type="button" id="cfTest" class="raised"><span>Test connection</span></button>
-                            <label style="font-size:0.9em; opacity:0.8; cursor:pointer;"><input type="checkbox" id="cfShowKey" style="vertical-align:middle;" /> show key</label>
-                        </div>
-                        <ul class="ws-checks" id="cfChecks"></ul>
-                        <details class="ws-help">
-                            <summary>Setting up akou on another machine</summary>
-<pre>docker run -d --name akou --restart unless-stopped \
-  -e AKOU_BEHIND_PROXY=true -p 8476:8476 \
-  -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.0
-docker exec akou akou models pull best
-docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
-                            <p style="font-size:0.9em;">Leave akou's <code>server.public_host</code> empty so it accepts its IP address. akou has no TLS, so keep the port on your own network.</p>
-                        </details>
-                        <div class="checkboxContainer" style="margin-top:1em;">
-                            <label><input is="emby-checkbox" type="checkbox" id="cfAkouOnly" /><span>Only use akou (never transcribe on this Jellyfin server)</span></label>
-                        </div>
+                        <div class="ws-dim" id="cfEngNote" style="font-size:0.9em; margin-top:0.7em;"></div>
                     </div>
 
                     <div class="ws-card">
@@ -233,6 +220,34 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
 
                 <!-- Advanced tabs are generated from ADVANCED below. -->
                 <div id="wsAdvSections"></div>
+                <div id="wsRemoteCardHolder" style="display:none;">
+                    <div class="ws-card" id="wsRemoteCard">
+                        <h2>akou server</h2>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="cfAkouUrl" label="Server address" placeholder="http://192.168.1.50:8476" autocomplete="off" spellcheck="false" />
+                            <div class="fieldDescription">IP or hostname and port of the akou machine, with no <code>/v1</code> on the end.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="password" id="cfAkouKey" label="API key" placeholder="ak_…" autocomplete="new-password" spellcheck="false" maxlength="256" />
+                            <div class="fieldDescription">Create one on the akou machine with <code>akou keys create --name whisper-subs --scope jobs</code></div>
+                        </div>
+                        <div class="ws-row">
+                            <button is="emby-button" type="button" id="cfTest" class="raised"><span>Test connection</span></button>
+                            <label style="font-size:0.9em; opacity:0.8; cursor:pointer;"><input type="checkbox" id="cfShowKey" style="vertical-align:middle;" /> show key</label>
+                        </div>
+                        <ul class="ws-checks" id="cfChecks"></ul>
+                        <details class="ws-help">
+                            <summary>Setting up akou on another machine</summary>
+<pre>docker run -d --name akou --restart unless-stopped \
+  -e AKOU_BEHIND_PROXY=true -p 8476:8476 \
+  -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.0
+docker exec akou akou models pull best
+docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
+                            <p style="font-size:0.9em;">Leave akou's <code>server.public_host</code> empty so it accepts its IP address. akou has no TLS, so keep the port on your own network.</p>
+                        </details>
+                    </div>
+
+                </div>
 
                 <div class="ws-savebar" id="wsSaveBar" style="display:none;">
                     <button is="emby-button" type="button" class="raised button-submit" id="wsSave"><span>Save</span></button>
@@ -272,7 +287,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                 // ── Advanced settings, one tab per group. k = config key ('@akou.X' = the akou worker row).
                 //    t: bool | int | float | text | select | list. blank: value saved when the box is left empty.
                 var ADVANCED = [
-                    { id: 'akou', title: 'akou', intro: 'How subtitle jobs behave on the akou server.', fields: [
+                    { id: 'remote', title: 'Remote engine', engine: 'remote', card: 'Job settings', intro: 'How WhisperSubs\' jobs behave on the akou server.', fields: [
                         { k: '@akou.Priority', t: 'int', l: 'Job priority', min: -10, max: 10, def: -5, h: 'Higher runs first on akou. akou\'s other clients use 0, so the default of -5 lets them go first.' },
                         { k: '@akou.WindowSeconds', t: 'int', l: 'Seconds of audio per job', min: 60, max: 7200, blank: 0, ph: '600', h: 'Each title is sent in pieces of this length, so other akou clients get a turn between pieces. Leave it blank for 600.' },
                         { k: '@akou.Languages', t: 'list', l: 'Languages akou may detect', ph: 'all 30', h: 'Comma-separated codes, for example en, es, fr. Detection can only pick from this list. A short list makes it more reliable.' }
@@ -327,8 +342,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         { k: 'UserRequestMaxItemsPerRequest', t: 'int', l: 'Most episodes in one request', min: 1, max: 100000, def: 200 },
                         { k: 'UserRequestGlobalCap', t: 'int', l: 'Open requests across all users (0 = unlimited)', min: 0, max: 100000, def: 500 }
                     ]},
-                    { id: 'local', title: 'Local engine', intro: 'Only used when Whisper or Qwen3-ASR is installed on this Jellyfin server. To download engines or models, add extra workers or change vocal separation, use the classic page.', fields: [
-                        { link: '#/configurationpage?name=WhisperSubsAdvanced', l: 'Open the classic settings page (downloads, workers, vocal separation)' },
+                    { id: 'local', title: 'Local engine', engine: 'local', intro: 'Whisper or Qwen3-ASR on this Jellyfin server. To download an engine or a model, use the Classic menu tab (turn on Show advanced).', fields: [
                         { k: 'TranscriptionEngine', t: 'select', l: 'Engine', o: [['whisper', 'Whisper'], ['qwen3', 'Qwen3-ASR (experimental)']] },
                         { k: 'WhisperBinaryPath', t: 'text', l: 'whisper-cli path', ph: 'automatic' },
                         { k: 'WhisperModelPath', t: 'text', l: 'Whisper model path' },
@@ -399,16 +413,43 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                 }
 
                 // ═════════════ Tabs ═════════════
+                // Tabs: Status, Log, Settings, then the chosen engine's tab, then (with Show advanced) the
+                // other settings tabs and Classic menu.
                 function buildAdvancedTabs() {
                     var nav = $('#wsTabs'), toggle = $('#wsAdvToggle'), holder = $('#wsAdvSections');
+                    var afterSettings = nav.querySelector('[data-tab="settings"]').nextSibling;
                     ADVANCED.forEach(function (g) {
-                        nav.insertBefore(el('button', { type: 'button', cls: 'ws-tabbtn adv', 'data-tab': g.id, 'data-adv': '1', text: g.title }), toggle);
+                        var btn = el('button', { type: 'button', cls: 'ws-tabbtn' + (g.engine ? '' : ' adv'), 'data-tab': g.id, text: g.title });
+                        if (g.engine) { btn.setAttribute('data-engine', g.engine); nav.insertBefore(btn, afterSettings); }
+                        else { btn.setAttribute('data-adv', '1'); nav.insertBefore(btn, toggle); }
                         var sec = el('section', { cls: 'ws-tab', 'data-tab': g.id });
-                        var card = el('div', { cls: 'ws-card' }, [el('h2', { text: g.title }), g.intro ? el('p', { cls: 'ws-sub', text: g.intro }) : null]);
+                        if (g.id === 'remote') sec.appendChild($('#wsRemoteCard'));
+                        var card = el('div', { cls: 'ws-card' }, [el('h2', { text: g.card || g.title }), g.intro ? el('p', { cls: 'ws-sub', text: g.intro }) : null]);
                         g.fields.forEach(function (f) { card.appendChild(renderField(f)); });
                         sec.appendChild(card);
                         holder.appendChild(sec);
                     });
+                    nav.insertBefore(el('button', { type: 'button', cls: 'ws-tabbtn adv', 'data-tab': 'classic', 'data-adv': '1', text: 'Classic menu' }), toggle);
+                }
+                function engine() {
+                    var r = view.querySelector('input[name="wsEngine"]:checked');
+                    return r ? r.value : 'local';
+                }
+                function tabVisible(id) {
+                    var b = view.querySelector('.ws-tabbtn[data-tab="' + id + '"]');
+                    return !!b && b.style.display !== 'none';
+                }
+                function updateTabs() {
+                    $$('.ws-tabbtn[data-adv]').forEach(function (b) { b.style.display = state.adv ? '' : 'none'; });
+                    $$('.ws-tabbtn[data-engine]').forEach(function (b) { b.style.display = b.getAttribute('data-engine') === engine() ? '' : 'none'; });
+                    if (state.tab && !tabVisible(state.tab)) showTab('settings');
+                    var note = $('#cfEngNote'); note.textContent = '';
+                    var tabName = engine() === 'remote' ? 'Remote engine' : 'Local engine';
+                    var a = el('a', { href: '#', text: tabName });
+                    a.addEventListener('click', function (e) { e.preventDefault(); showTab(engine()); });
+                    note.appendChild(document.createTextNode(engine() === 'remote' ? 'The akou server\'s address and key are on the ' : 'Its settings are on the '));
+                    note.appendChild(a);
+                    note.appendChild(document.createTextNode(' tab.'));
                 }
                 function renderField(f) {
                     if (f.link) {
@@ -445,9 +486,8 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                 function setAdvanced(on) {
                     state.adv = on;
                     try { localStorage.setItem('whisperSubs.adv', on ? '1' : '0'); } catch (e) { }
-                    $$('.ws-tabbtn[data-adv]').forEach(function (b) { b.style.display = on ? '' : 'none'; });
                     $('#wsAdvToggle').textContent = on ? 'Hide advanced ◂' : 'Show advanced ▸';
-                    if (!on && state.tab && fieldTabIsAdv(state.tab)) showTab('settings');
+                    updateTabs();
                 }
                 function fieldTabIsAdv(id) { return ADVANCED.some(function (g) { return g.id === id; }); }
 
@@ -570,15 +610,17 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     var box = $('#stServer');
                     ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
                         var row = akouRow(cfg, false);
-                        if (!row || !row.ApiUrl) {
-                            box.textContent = '';
-                            box.appendChild(el('span', { cls: 'ws-warn', text: 'No akou server set. ' }));
-                            var a = el('a', { href: '#', text: 'Add one in Settings' });
-                            a.addEventListener('click', function (e) { e.preventDefault(); showTab('settings'); });
-                            box.appendChild(a);
-                            return;
+                        var remote = !!(row && row.ApiUrl && row.Enabled !== false);
+                        if (!remote) {
+                            return req('GET', 'Plugins/WhisperSubs/Setup/Status').then(function (st) {
+                                box.className = ''; box.textContent = '';
+                                var ready = st && (st.BinaryFound || st.binaryFound) && (st.ModelFound || st.modelFound);
+                                box.appendChild(el('span', { cls: ready ? 'ws-ok' : 'ws-warn', text: '● ' }));
+                                box.appendChild(document.createTextNode(ready
+                                    ? 'Local engine: Whisper on this Jellyfin server is ready.'
+                                    : 'Local engine: Whisper isn\'t installed on this Jellyfin server yet. Install it from the Classic menu tab (turn on Show advanced), or choose Remote engine in Settings.'));
+                            });
                         }
-                        if (row.Enabled === false) { box.textContent = 'akou at ' + row.ApiUrl + ' is switched off.'; box.className = 'ws-warn'; return; }
                         return req('POST', 'Plugins/WhisperSubs/Setup/TestAkou', { url: row.ApiUrl, key: row.ApiKey || '' }).then(function (r) {
                             box.className = '';
                             box.textContent = '';
@@ -804,9 +846,9 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     }).then(function () { btn.disabled = false; });
                 }
                 function refreshNotes() {
-                    var mode = parseInt($('#cfMode').value, 10) || 0, only = $('#cfAkouOnly').checked, msg = '';
-                    if (only && mode === 1) msg = 'akou can\'t make forced subtitles, so with "Only use akou" on, this makes nothing.';
-                    else if (only && mode === 2) msg = 'akou can\'t make forced subtitles, so with "Only use akou" on, this works the same as Full.';
+                    var mode = parseInt($('#cfMode').value, 10) || 0, only = engine() === 'remote', msg = '';
+                    if (only && mode === 1) msg = 'akou can\'t make forced subtitles, so with the remote engine, this makes nothing. Install Whisper on this server from the Classic menu, or choose Full.';
+                    else if (only && mode === 2) msg = 'akou can\'t make forced subtitles, so with the remote engine, this works the same as Full.';
                     else if (only && mode === 3 && state.akouTranslates === false) msg = 'Your akou can\'t translate, so this makes nothing.';
                     $('#cfModeNote').textContent = msg;
                     $('#cfModeNote').style.display = msg ? '' : 'none';
@@ -834,7 +876,8 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     var row = akouRow(cfg, false);
                     $('#cfAkouUrl').value = row ? (row.ApiUrl || '') : '';
                     $('#cfAkouKey').value = row ? (row.ApiKey || '') : '';
-                    $('#cfAkouOnly').checked = cfg.EnableLocalWorker === false;
+                    var remote = !!(row && row.ApiUrl && row.Enabled !== false);
+                    $(remote ? '#cfEngRemote' : '#cfEngLocal').checked = true;
                     var ls = $('#cfLang'); ls.innerHTML = '';
                     var cur = cfg.DefaultLanguage || 'auto';
                     LANGS.forEach(function (l) { ls.appendChild(el('option', { value: l[0], text: l[1] })); });
@@ -866,10 +909,14 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
 
                 function readForm(cfg) {
                     var url = cleanUrl($('#cfAkouUrl').value), key = ($('#cfAkouKey').value || '').trim();
+                    var remote = engine() === 'remote';
                     var row = akouRow(cfg, !!url);
-                    if (url) { row.ApiUrl = url; row.ApiKey = key; row.Enabled = true; row.Dialect = 'akou'; if (!(row.MaxConcurrency >= 1)) row.MaxConcurrency = 1; }
-                    else if (row) row.Enabled = false;
-                    cfg.EnableLocalWorker = !$('#cfAkouOnly').checked;
+                    if (row) {
+                        // The address and key are kept when switching to Local, so switching back needs no retyping.
+                        if (url) { row.ApiUrl = url; row.ApiKey = key; row.Dialect = 'akou'; if (!(row.MaxConcurrency >= 1)) row.MaxConcurrency = 1; }
+                        row.Enabled = remote && !!url;
+                    }
+                    cfg.EnableLocalWorker = !remote;
                     cfg.SubtitleMode = parseInt($('#cfMode').value, 10) || 0;
                     cfg.DefaultLanguage = $('#cfLang').value || 'auto';
                     cfg.EnableTranslation = cfg.SubtitleMode !== 3 && $('#cfTranslate').checked;
@@ -903,6 +950,7 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     return ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
                         state.cfg = cfg; state.loaded = true;
                         fillForm(cfg);
+                        updateTabs();
                     }).catch(function (e) { Dashboard.alert('Could not load WhisperSubs settings: ' + e); });
                 }
 
@@ -933,13 +981,20 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                 buildAdvancedTabs();
                 $('#wsTabs').addEventListener('click', function (e) {
                     var b = e.target.closest('.ws-tabbtn');
-                    if (b) showTab(b.getAttribute('data-tab'));
+                    if (!b) return;
+                    if (b.getAttribute('data-tab') === 'classic') {
+                        try { Dashboard.navigate('configurationpage?name=WhisperSubsAdvanced'); }
+                        catch (err) { window.location.hash = '#/configurationpage?name=WhisperSubsAdvanced'; }
+                        return;
+                    }
+                    showTab(b.getAttribute('data-tab'));
                 });
                 $('#wsAdvToggle').addEventListener('click', function () { setAdvanced(!state.adv); });
                 $('#cfTest').addEventListener('click', runTest);
                 $('#cfShowKey').addEventListener('change', function () { $('#cfAkouKey').type = this.checked ? 'text' : 'password'; });
                 $('#cfAkouUrl').addEventListener('blur', function () { this.value = cleanUrl(this.value); });
-                ['#cfMode', '#cfAkouOnly', '#cfLang'].forEach(function (s) { $(s).addEventListener('change', refreshNotes); });
+                ['#cfMode', '#cfLang'].forEach(function (s) { $(s).addEventListener('change', refreshNotes); });
+                ['#cfEngLocal', '#cfEngRemote'].forEach(function (s) { $(s).addEventListener('change', function () { updateTabs(); refreshNotes(); }); });
                 $('#wsSave').addEventListener('click', save);
                 ['input', 'change'].forEach(function (t) {
                     view.addEventListener(t, function (e) {
@@ -972,8 +1027,8 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     load();
                     var tab = 'status';
                     try { tab = sessionStorage.getItem('whisperSubs.tab') || 'status'; } catch (e) { }
-                    if (fieldTabIsAdv(tab) && !state.adv) tab = 'status';
-                    showTab(tab);
+                    state.tab = null;
+                    showTab(tabVisible(tab) ? tab : 'status');
                 }
                 view.addEventListener('viewshow', onShow);
                 view.addEventListener('pageshow', onShow);
