@@ -101,7 +101,16 @@
             return generateSubtitles(itemId).then(function (response) {
                 var data = parse(response) || {};
                 var queued = data.queued != null ? data.queued : 1;
-                showToast(queued > 0 ? 'Subtitles requested' : 'Subtitles were already requested');
+                var have = data.alreadyHave || 0, busy = data.skipped || 0;
+                if ((data.count || 1) > 1) {
+                    var extra = [];
+                    if (have) extra.push(have + ' already have subtitles');
+                    if (busy) extra.push(busy + ' already requested');
+                    showToast((queued ? 'Subtitles requested for ' + queued + ' title(s)' : 'Nothing new to request')
+                        + (extra.length ? ' (' + extra.join(', ') + ')' : ''));
+                } else {
+                    showToast(queued > 0 ? 'Subtitles requested' : 'Subtitles were already requested');
+                }
                 if (itemId === pageItemId()) watchItem(itemId, mode, true);
             }).catch(function () {
                 showToast('Could not request subtitles');

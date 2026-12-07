@@ -236,14 +236,7 @@ namespace WhisperSubs.Api
 
                 // For a single title, whether it already has a subtitle the item page should not offer to
                 // make again: any text subtitle (not a forced-only one), WhisperSubs' own included.
-                var hasSubtitles = false;
-                if (!item.IsFolder)
-                {
-                    var config = Plugin.Instance.Configuration;
-                    hasSubtitles = SubtitleStreamReader.GetSubtitleStreams(item).Any(st =>
-                        !(config.IgnoreForcedSubtitles && st.IsForced)
-                        && (config.CountImageSubtitlesAsPresent || st.IsTextSubtitle));
-                }
+                var hasSubtitles = !item.IsFolder && AlreadySubtitled(item, Plugin.Instance.Configuration);
 
                 return Ok(new { queued, running, items = ids.Count, container = item.IsFolder, hasSubtitles });
             }
@@ -253,6 +246,16 @@ namespace WhisperSubs.Api
                 return StatusCode(500, new { error = ex.Message });
             }
         }
+
+        /// <summary>
+        /// Whether a title already has a subtitle the item page and a season request treat as done: any
+        /// full subtitle (not a forced-only one), WhisperSubs' own included, text-based unless image subtitles
+        /// count (the Files settings).
+        /// </summary>
+        private static bool AlreadySubtitled(BaseItem item, PluginConfiguration config)
+            => SubtitleStreamReader.GetSubtitleStreams(item).Any(st =>
+                !(config.IgnoreForcedSubtitles && st.IsForced)
+                && (config.CountImageSubtitlesAsPresent || st.IsTextSubtitle));
 
         /// <summary>
         /// Enqueues subtitle generation for all child items of a container (Series, Season, MusicAlbum).
@@ -293,9 +296,20 @@ namespace WhisperSubs.Api
                 }
 
                 var queue = SubtitleQueueService.Instance;
-                int queued = 0, skipped = 0;
+                int queued = 0, skipped = 0, alreadyHave = 0;
+                // A season or show fills only the gaps: an episode that already has subtitles is not queued
+                // (the same rule as the item page's greyed-out menu). Only when nothing else could be wanted
+                // of it: full subtitles, no English translation pass, Skip titles that already have one on.
+                var skipSubtitled = children.Count > 1 && config.SkipIfSubtitleExists
+                    && config.SubtitleMode == SubtitleMode.Full && !config.EnableTranslation;
                 foreach (var child in children)
                 {
+                    if (skipSubtitled && AlreadySubtitled(child, config))
+                    {
+                        alreadyHave++;
+                        continue;
+                    }
+
                     // Bulk "Generate all" deliberately does NOT force: it respects the
                     // SkipIfSubtitleExists toggle and the original-language / translation toggles so a
                     // library-wide request fills only the gaps the user actually wants (unlike
@@ -307,7 +321,9 @@ namespace WhisperSubs.Api
                 PluginEvents.Add(PluginEvents.Kind.Request,
                     children.Count == 1
                         ? (queued > 0 ? "Generate Subtitles pressed" : "Generate Subtitles pressed: already queued or in progress")
-                        : $"Generate Subtitles pressed: {queued} title(s) queued" + (skipped > 0 ? $", {skipped} already queued or in progress" : string.Empty),
+                        : $"Generate Subtitles pressed: {queued} title(s) queued"
+                            + (skipped > 0 ? $", {skipped} already queued or in progress" : string.Empty)
+                            + (alreadyHave > 0 ? $", {alreadyHave} already have subtitles" : string.Empty),
                     MediaItemResolver.DisplayName(parent));
                 _logger.LogInformation(
                     "Queued {Queued} items ({Skipped} already queued or in progress) for subtitle generation under {ParentName} [{Language}]",
@@ -326,6 +342,7 @@ namespace WhisperSubs.Api
                     count = children.Count,
                     queued,
                     skipped,
+                    alreadyHave,
                     language = targetLanguage,
                     queueSize = queue.PriorityCount
                 });
