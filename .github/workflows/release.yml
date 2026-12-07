@@ -122,3 +122,12 @@ jobs:
           git add manifest.json
           git commit -m "manifest: add ${{ steps.v.outputs.version }}"
           git push origin main
+
+      # The same manifest on the release itself, so the repository address
+      # https://github.com/<owner>/whisper-subs/releases/latest/download/manifest.json always answers with
+      # the newest release at once: raw.githubusercontent.com caches files for several minutes.
+      - name: Attach manifest.json to the release
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ steps.v.outputs.version }}" manifest.json --clobber
