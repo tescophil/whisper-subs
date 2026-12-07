@@ -284,6 +284,10 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                 //    t: bool | int | float | text | select | list. blank: value saved when the box is left empty.
                 var ADVANCED = [
                     { id: 'remote', title: 'Remote engine', engine: 'remote', card: 'Job settings', intro: 'How WhisperSubs\' jobs behave on the akou server.', fields: [
+                        { k: '@akou.Model', t: 'select', l: 'Model', o: [
+                            ['best', 'Best: Qwen3-ASR (most accurate; on a CPU about 2× the length of the audio)'],
+                            ['fast', 'Fast: Parakeet (several times faster; English and 24 other European languages)']],
+                          h: 'Fast needs its files on the akou machine first: docker exec akou akou models pull fast. Test connection (above) says whether it is ready.' },
                         { k: '@akou.Priority', t: 'int', l: 'Job priority', min: -10, max: 10, def: -5, h: 'Higher runs first on akou. akou\'s other clients use 0, so the default of -5 lets them go first.' },
                         { k: '@akou.WindowSeconds', t: 'int', l: 'Seconds of audio per job', min: 60, max: 7200, blank: 0, ph: '600', h: 'Each title is sent in pieces of this length, so other akou clients get a turn between pieces. Leave it blank for 600.' },
                         { k: '@akou.Languages', t: 'list', l: 'Languages akou may detect', ph: 'all 30', h: 'Comma-separated codes, for example en, es, fr. Detection can only pick from this list. A short list makes it more reliable.' }
@@ -841,6 +845,11 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     }
                     return p;
                 }
+                function fastChosen() {
+                    var sel = view.querySelector('[data-k="@akou.Model"]');
+                    return !!sel && sel.value === 'fast';
+                }
+
                 function runTest() {
                     var url = cleanUrl($('#cfAkouUrl').value), key = ($('#cfAkouKey').value || '').trim();
                     $('#cfAkouUrl').value = url;
@@ -854,13 +863,19 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         if (!key) addCheck('warn', 'No API key entered.');
                         if (r.version) addCheck('ok', 'Reached akou ' + r.version + '.');
                         if (r.bestAvailable) addCheck('ok', 'The "best" model (Qwen3-ASR) is installed.');
+                        state.akouPresets = r.presets || [];
+                        if (r.version) addCheck(state.akouPresets.indexOf('fast') >= 0 ? 'ok' : (fastChosen() ? 'bad' : 'warn'),
+                            state.akouPresets.indexOf('fast') >= 0
+                                ? 'The "fast" model (Parakeet) is ready.'
+                                : 'The "fast" model isn\'t ready on akou. To use it, run `docker exec akou akou models pull fast` on the akou machine.');
                         (r.problems || []).forEach(function (p) {
                             addCheck('bad', /best preset/i.test(p) ? 'The "best" model is missing. On the akou machine, run `docker exec akou akou models pull best`' : explain(p));
                         });
                         if (r.ok) {
                             addCheck('ok', 'The key is accepted and can submit jobs.');
                             addCheck(r.translates ? 'ok' : 'warn', r.translates ? 'It can make English translations.' : 'This akou version can\'t translate into English.');
-                            addCheck('ok', 'All good. Press Save.');
+                            if (fastChosen() && state.akouPresets.indexOf('fast') < 0) addCheck('bad', 'Model is set to Fast, which akou can\'t run yet: pull it (above) or choose Best.');
+                            else addCheck('ok', 'All good. Press Save.');
                         }
                         state.akouTranslates = r.ok ? !!r.translates : state.akouTranslates;
                         refreshNotes();
