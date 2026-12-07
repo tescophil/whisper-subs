@@ -20,7 +20,11 @@ namespace WhisperSubs
         private readonly ILogger<Plugin> _logger;
         private readonly ILoggerFactory _loggerFactory;
 
-        internal const string ScriptTag = "<script src=\"configurationpage?name=whisperSubs.js\"></script>";
+        // The plugin version rides on the address so a browser fetches the new script after an update
+        // instead of running the copy it cached for the old one.
+        internal static readonly string ScriptTag =
+            "<script src=\"configurationpage?name=whisperSubs.js&amp;v="
+            + (typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "0") + "\"></script>";
 
         public override string Name => "WhisperSubs";
         public override Guid Id => Guid.Parse("97124bd9-c8cd-4a53-a213-e593aa3fef52"); // Using a static GUID
@@ -182,7 +186,9 @@ namespace WhisperSubs
                 return (ScriptInjectionOutcome.NoHeadTag, null);
             }
 
-            return (ScriptInjectionOutcome.Injected, headEnd.Replace(html, ScriptTag + "\n</head>", 1));
+            // A tag from an older version (another ?v=, or none) is replaced, not kept beside the new one.
+            var withoutOld = WhisperSubsScriptTagRegex.Replace(html, string.Empty);
+            return (ScriptInjectionOutcome.Injected, headEnd.Replace(withoutOld, ScriptTag + "\n</head>", 1));
         }
 
         // Any <script> tag referencing our client script, tolerant of attribute/spacing variants and a
