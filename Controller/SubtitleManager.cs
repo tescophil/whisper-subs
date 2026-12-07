@@ -802,6 +802,11 @@ namespace WhisperSubs.Controller
                         transcribeLanguage, item.Name, transcribeLanguage);
                 }
                 SubtitleQueueService.Instance.ReportPhase("Transcribing");
+                if (windowSeconds > 0 && windowMediaDuration > 0)
+                {
+                    SubtitleQueueService.Instance.ReportWindow(item.Id, item.Name, System.Math.Max(0, resumeOffsetSeconds),
+                        moreRemains ? resumeOffsetSeconds + windowSeconds : windowMediaDuration, windowMediaDuration);
+                }
                 string srtContent = await provider.TranscribeAsync(tempAudioPath, transcribeLanguage, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(srtContent))
                 {

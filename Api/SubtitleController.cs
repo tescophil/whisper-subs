@@ -419,6 +419,7 @@ namespace WhisperSubs.Api
                 taskTotal = queue.IsTaskRunning ? queue.TaskTotal : 0,
                 fileProgress = queue.CurrentFileProgress,
                 phase = queue.CurrentPhase,
+                titleProgress = TitleProgressView(queue),
                 itemType = queue.TaskCurrentItemType,
                 library = queue.TaskCurrentItemLibrary,
                 // Named-tier breakdown of what's queued + how many user requests await approval (#112).
@@ -444,6 +445,28 @@ namespace WhisperSubs.Api
                     current = w.CurrentItems
                 })
             });
+        }
+
+        // The windowed title's progress, only while that title is the one running.
+        private static object? TitleProgressView(SubtitleQueueService queue)
+        {
+            var tp = queue.CurrentTitleProgress;
+            var current = queue.CurrentItemName;
+            if (tp == null || string.IsNullOrEmpty(current) || !current.StartsWith(tp.ItemName, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var elapsed = (DateTime.UtcNow - tp.WindowStartedUtc).TotalSeconds;
+            if (elapsed > 12 * 3600) return null;
+            return new
+            {
+                doneSeconds = tp.DoneSeconds,
+                windowEndSeconds = tp.WindowEndSeconds,
+                durationSeconds = tp.DurationSeconds,
+                windowElapsedSeconds = elapsed,
+                secondsPerAudioSecond = tp.SecondsPerAudioSecond
+            };
         }
 
         /// <summary>

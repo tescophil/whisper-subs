@@ -83,14 +83,14 @@
                                 <div class="ws-big" id="stTitle">Loading…</div>
                                 <div class="ws-dim" id="stPhase" style="font-size:0.9em;"></div>
                             </div>
-                            <button is="emby-button" type="button" class="raised" id="stRun"><span>Run now</span></button>
                         </div>
                         <div class="ws-bar" id="stBarWrap" style="display:none;"><div id="stBar" style="width:0%"></div></div>
+                        <div class="ws-dim" id="stProgress" style="font-size:0.88em; margin-top:0.45em; display:none;"></div>
                         <div class="ws-stats">
                             <div class="ws-stat"><b id="stQueued">–</b><span>queued</span></div>
                             <div class="ws-stat"><b id="stDone">–</b><span>done this session</span></div>
                             <div class="ws-stat"><b id="stFailed">–</b><span>failed</span></div>
-                            <div class="ws-stat" id="stTaskWrap" style="display:none;"><b id="stTask">–</b><span>scheduled sweep</span></div>
+                            <div class="ws-stat" id="stTaskWrap" style="display:none;"><b id="stTask">–</b><span>titles checked by the daily task</span></div>
                         </div>
                         <div id="stErr" class="ws-note" style="display:none; border-left-color:#E05555; background:rgba(224,85,85,0.08);"></div>
                     </div>
@@ -439,6 +439,35 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                 }
 
                 // ═════════════ STATUS ═════════════
+                function clock(sec) {
+                    sec = Math.max(0, Math.round(sec));
+                    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+                    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
+                }
+                function roughly(sec) {
+                    if (sec < 90) return 'about a minute';
+                    if (sec < 3600) return 'about ' + Math.round(sec / 60) + ' min';
+                    var h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
+                    return 'about ' + h + ' h' + (m ? ' ' + m + ' min' : '');
+                }
+                // How far through the current title, from the piece akou is on and how long pieces take,
+                // or from local Whisper's own percentage.
+                function progressOf(q) {
+                    var t = q.titleProgress;
+                    if (t && t.durationSeconds > 0) {
+                        var piece = Math.max(0, t.windowEndSeconds - t.doneSeconds);
+                        var rate = t.secondsPerAudioSecond;
+                        var inPiece = rate ? Math.min(piece * 0.97, t.windowElapsedSeconds / rate) : 0;
+                        var done = Math.min(t.durationSeconds, t.doneSeconds + inPiece);
+                        var text = clock(done) + ' of ' + clock(t.durationSeconds) + ' transcribed';
+                        if (rate) text += ' · ' + roughly((t.durationSeconds - done) * rate) + ' left';
+                        else text += ' · working on ' + clock(t.doneSeconds) + '–' + clock(t.windowEndSeconds) + ', time left shown after this piece';
+                        return { pct: Math.round(100 * done / t.durationSeconds), text: text };
+                    }
+                    if (q.fileProgress > 0) return { pct: Math.min(100, Math.round(q.fileProgress)), text: Math.round(q.fileProgress) + '%' };
+                    return null;
+                }
+
                 function pollStatus() {
                     req('GET', 'Plugins/WhisperSubs/Queue').then(function (q) {
                         var busy = q.isProcessing;
@@ -447,17 +476,19 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                         var phase = [];
                         if (busy && q.phase) phase.push(q.phase);
                         if (busy && q.library) phase.push(q.library);
-                        if (!busy) phase.push('Nothing running. Press Generate Subtitles on a title, or Run now to start the daily task.');
+                        if (!busy) phase.push('Nothing running. The daily WhisperSubs task (Dashboard → Scheduled Tasks) picks up titles without subtitles, and you can use Generate Subtitles in any title\'s ⋮ menu.');
                         $('#stPhase').textContent = phase.join(' · ');
-                        var pct = busy && q.fileProgress > 0 ? Math.min(100, Math.round(q.fileProgress)) : 0;
-                        $('#stBarWrap').style.display = busy ? '' : 'none';
-                        $('#stBar').style.width = pct + '%';
+                        var prog = progressOf(q);
+                        $('#stBarWrap').style.display = busy && prog ? '' : 'none';
+                        $('#stBar').style.width = (prog ? prog.pct : 0) + '%';
+                        $('#stProgress').style.display = busy && prog && prog.text ? '' : 'none';
+                        $('#stProgress').textContent = prog ? prog.text : '';
                         $('#stQueued').textContent = q.remaining || 0;
                         $('#stDone').textContent = q.processed || 0;
                         $('#stFailed').textContent = q.failed || 0;
                         $('#stFailed').className = q.failed ? 'ws-bad' : '';
                         $('#stTaskWrap').style.display = q.taskTotal ? '' : 'none';
-                        if (q.taskTotal) $('#stTask').textContent = Math.max(0, q.taskTotal - (q.remaining || 0)) + ' / ' + q.taskTotal;
+                        if (q.taskTotal) $('#stTask').textContent = Math.max(0, q.taskTotal - (q.remaining || 0)).toLocaleString() + ' / ' + q.taskTotal.toLocaleString();
                         var err = $('#stErr');
                         if (q.lastError) { err.textContent = 'Last error: ' + q.lastError; err.style.display = ''; } else err.style.display = 'none';
 
@@ -779,9 +810,6 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                     if (b) showTab(b.getAttribute('data-tab'));
                 });
                 $('#wsAdvToggle').addEventListener('click', function () { setAdvanced(!state.adv); });
-                $('#stRun').addEventListener('click', function () {
-                    req('POST', 'Plugins/WhisperSubs/RunTask').then(function () { pollStatus(); }).catch(function (e) { Dashboard.alert('Could not start: ' + e.message); });
-                });
                 $('#cfTest').addEventListener('click', runTest);
                 $('#cfShowKey').addEventListener('change', function () { $('#cfAkouKey').type = this.checked ? 'text' : 'password'; });
                 $('#cfAkouUrl').addEventListener('blur', function () { this.value = cleanUrl(this.value); });

@@ -436,6 +436,57 @@ namespace WhisperSubs.Controller
             return (queued.Count, running.Count);
         }
 
+        // ── Per-title progress for windowed engines (akou, local Qwen3-ASR) ──
+        // A windowed title is sent in pieces (600 s by default), so which piece is running says how far
+        // through the title it is, and how long earlier pieces took says how long the rest will take.
+
+        /// <summary>Where a windowed title has got to, for the status page.</summary>
+        public sealed class TitleProgress
+        {
+            public string ItemName { get; init; } = string.Empty;
+            public double DoneSeconds { get; init; }
+            public double WindowEndSeconds { get; init; }
+            public double DurationSeconds { get; init; }
+            public System.DateTime WindowStartedUtc { get; init; }
+            /// <summary>Wall-clock seconds per second of audio, from earlier pieces; null before the first.</summary>
+            public double? SecondsPerAudioSecond { get; init; }
+        }
+
+        private volatile TitleProgress? _titleProgress;
+        private System.Guid _titleProgressItem;
+        private double? _lastRate;
+
+        /// <summary>The windowed title being transcribed, if any.</summary>
+        public TitleProgress? CurrentTitleProgress => _titleProgress;
+
+        /// <summary>Called as each piece of a windowed title starts transcribing.</summary>
+        public void ReportWindow(System.Guid itemId, string itemName, double startSeconds, double endSeconds, double durationSeconds)
+        {
+            var now = System.DateTime.UtcNow;
+            var prev = _titleProgress;
+            if (prev != null && _titleProgressItem == itemId && startSeconds >= prev.DoneSeconds)
+            {
+                var audio = prev.WindowEndSeconds - prev.DoneSeconds;
+                var wall = (now - prev.WindowStartedUtc).TotalSeconds;
+                if (audio >= 30 && wall > 1)
+                {
+                    var rate = wall / audio;
+                    _lastRate = _lastRate == null ? rate : (_lastRate.Value * 0.5) + (rate * 0.5);
+                }
+            }
+
+            _titleProgressItem = itemId;
+            _titleProgress = new TitleProgress
+            {
+                ItemName = itemName,
+                DoneSeconds = startSeconds,
+                WindowEndSeconds = System.Math.Min(endSeconds, durationSeconds),
+                DurationSeconds = durationSeconds,
+                WindowStartedUtc = now,
+                SecondsPerAudioSecond = _lastRate
+            };
+        }
+
         // ── Per-file progress (updated by WhisperProvider stderr) ──
         private int _currentFileProgress;
 
