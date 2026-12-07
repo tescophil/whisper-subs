@@ -557,8 +557,8 @@ docker exec akou akou keys create --name whisper-subs --scope jobs</pre>
                             if (r && r.ok) {
                                 box.appendChild(el('span', { cls: 'ws-ok', text: '● ' }));
                                 box.appendChild(document.createTextNode('akou ' + (r.version || '') + ' at ' + row.ApiUrl + ' is ready'
-                                    + (typeof r.queueDepth === 'number' ? '. ' + r.queueDepth + ' job(s) on the server' : '')
-                                    + (r.translates ? '. It can translate into English.' : '.')));
+                                    + (r.translates ? ' and can translate into English.' : '.')
+                                    + (r.queueDepth ? ' akou itself has ' + r.queueDepth + ' job(s) running or waiting. When WhisperSubs is idle, those come from another app, or are left over from before Jellyfin restarted.' : '')));
                             } else {
                                 box.appendChild(el('span', { cls: 'ws-bad', text: '● ' }));
                                 box.appendChild(document.createTextNode(row.ApiUrl + ': ' + ((r && r.problems && r.problems.length) ? r.problems.join(' ') : (r && r.message) || 'not working')));
