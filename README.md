@@ -23,7 +23,7 @@
 - A film in a language you do not speak gets an English subtitle too; English audio can also get subtitles in 24 European languages (Canary, experimental).
 - A film with a few lines of foreign dialogue gets a forced subtitle that covers only those lines.
 - A title you ask for jumps ahead of the nightly sweep. Your users can ask too, and a request costs no CPU until you approve it.
-- **Generate Subtitles** and **Translate into...** sit on every item page; a live banner on the settings page shows the current title, the phase and the queue.
+- **Generate Subtitles** sits in every title's ⋮ menu. While it works, the title's page shows "Subtitles requested"; when the subtitle is ready the page reloads and Jellyfin's own subtitle menu lists it.
 - The engine and a model download from the settings page on Linux (macOS and Windows servers install `whisper-cli` themselves), and a GPU is used when there is one: CUDA, Vulkan or ROCm.
 - One switch swaps the transcription model for Qwen3-ASR 1.7B (experimental), run through CrispASR; detection and English translation stay on Whisper.
 - Transcription can spread across your own workers or a hosted endpoint, free workers first.

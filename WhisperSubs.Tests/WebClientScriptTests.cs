@@ -28,8 +28,8 @@ public class WebClientScriptTests
     {
         var calls = Regex.Matches(Script(), @"ApiClient\.ajax\(\{[^}]*\}\)").Select(m => m.Value).ToList();
 
-        // Capabilities, TranslationTargets, RequestStatus, GenerateAll, Request, Translate, Request?target.
-        Assert.Equal(7, calls.Count);
+        // Capabilities, GenerateAll, Request, QueueState, RequestStatus.
+        Assert.Equal(5, calls.Count);
         Assert.All(calls, call => Assert.Contains("dataType: 'json'", call));
     }
 }

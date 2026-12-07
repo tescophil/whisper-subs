@@ -419,6 +419,23 @@ namespace WhisperSubs.Controller
                      .Select(e => (e.Value.Item.Name, (PriorityTier)e.Tier, e.Value.Language, e.Value.Target))
                      .ToList();
 
+        /// <summary>
+        /// For the item page's "Subtitles requested" note: how many of <paramref name="itemIds"/> wait in the
+        /// queue and how many are being transcribed now. A title counts once whatever its languages or targets.
+        /// </summary>
+        [ExcludeFromCodeCoverage(Justification = "Reads BaseItem.Id off queued items; identity keys are unit-tested")]
+        public (int Queued, int Running) ItemState(IEnumerable<System.Guid> itemIds)
+        {
+            var wanted = new HashSet<string>(itemIds.Select(id => id.ToString("N")), System.StringComparer.Ordinal);
+            if (wanted.Count == 0) return (0, 0);
+            var running = new HashSet<string>(
+                _inFlight.Keys.Select(k => k.Split('|')[0]).Where(wanted.Contains), System.StringComparer.Ordinal);
+            var queued = new HashSet<string>(
+                _lanes.Snapshot().Select(e => e.Value.Item.Id.ToString("N")).Where(id => wanted.Contains(id) && !running.Contains(id)),
+                System.StringComparer.Ordinal);
+            return (queued.Count, running.Count);
+        }
+
         // ── Per-file progress (updated by WhisperProvider stderr) ──
         private int _currentFileProgress;
 

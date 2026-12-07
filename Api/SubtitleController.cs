@@ -211,6 +211,38 @@ namespace WhisperSubs.Api
         }
 
         /// <summary>
+        /// Whether WhisperSubs is still working on an item: for a movie or episode, itself; for a series,
+        /// season or album, its videos/tracks. Read by the item page to show and clear "Subtitles requested".
+        /// </summary>
+        [HttpGet("Items/{itemId}/QueueState")]
+        public ActionResult GetItemQueueState([FromRoute] Guid itemId)
+        {
+            try
+            {
+                var item = _libraryManager.GetItemById(itemId);
+                if (item == null)
+                {
+                    return NotFound(new { error = "Item not found" });
+                }
+
+                var ids = new List<Guid> { item.Id };
+                if (item.IsFolder && MediaItemResolver.IsAllowedGenerateTarget(item))
+                {
+                    var config = Plugin.Instance.Configuration;
+                    ids.AddRange(MediaItemResolver.ResolveLeafItems(item, config.EnableLyricsGeneration, _libraryManager).Select(c => c.Id));
+                }
+
+                var (queued, running) = SubtitleQueueService.Instance.ItemState(ids);
+                return Ok(new { queued, running, items = ids.Count });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error reading queue state for item {ItemId}", itemId);
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        /// <summary>
         /// Enqueues subtitle generation for all child items of a container (Series, Season, MusicAlbum).
         /// For leaf items (Movie, Episode, Audio), behaves like the single-item endpoint.
         /// </summary>

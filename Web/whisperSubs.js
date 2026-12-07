@@ -1,18 +1,21 @@
-// WhisperSubs -- context menu integration
-// Admins get "Generate Subtitles"; non-admins get "Request Subtitles" when the admin has enabled user
-// requests (issue #112). On the item detail page both also get a "Translate into…" list: an admin queues
-// the translation directly, a viewer submits it as a request. Loaded via script injection into
-// Jellyfin's index.html. This script is served anonymously and is trusted for NOTHING — every check (who
-// you are, what you can see, quota, which languages exist) is enforced server-side; the UI here only
-// decides which controls to show. Every server string reaches the page through textContent.
+// WhisperSubs -- item page integration
+// Admins get "Generate Subtitles" in a title's ⋮ menu; non-admins get "Request Subtitles" when the admin
+// has enabled user requests (issue #112). While WhisperSubs is working on the title being viewed, the
+// page shows a "Subtitles requested" note beside its buttons. When the work ends the note goes, and if
+// a new subtitle appeared the page reloads so Jellyfin's own subtitle menu lists it.
+// Loaded via script injection into Jellyfin's index.html. This script is served anonymously and is
+// trusted for NOTHING: every check (who you are, what you can see, quota) is enforced server-side; the
+// UI here only decides what to show. Every server string reaches the page through textContent.
 (function () {
     'use strict';
 
     var isAdmin = null;
     var caps = null;          // { enabled, autoApprove } from Requests/Capabilities (non-admins only)
-    var translationTargets = null;   // [{ code, name }] from TranslationTargets, cached
     var pendingItemId = null;
     var menuObserver = null;
+
+    var POLL_MS = 15000;          // how often the note checks whether the work is done
+    var SUBS_WAIT_MS = 90000;     // after the work ends, how long to wait for Jellyfin to list the new file
 
     function checkAdmin() {
         if (isAdmin !== null) return Promise.resolve(isAdmin);
@@ -36,26 +39,7 @@
         }
     }
 
-    // The languages a title can be translated into. The server's list is the only source, so the page
-    // never offers a code the server refuses. Any error gives [] and the control is simply not added.
-    function getTranslationTargets() {
-        if (translationTargets !== null) return Promise.resolve(translationTargets);
-        try {
-            var url = ApiClient.getUrl('Plugins/WhisperSubs/TranslationTargets');
-            return ApiClient.ajax({ type: 'GET', url: url, dataType: 'json' }).then(function (resp) {
-                var list = typeof resp === 'string' ? JSON.parse(resp) : resp;
-                translationTargets = Array.isArray(list) ? list : [];
-                return translationTargets;
-            }).catch(function () { return []; });
-        } catch (e) {
-            return Promise.resolve([]);
-        }
-    }
-
-    // Decide what this user can do with the WhisperSubs entry:
-    //   'admin' → Generate Subtitles (drives generation directly)
-    //   'user'  → Request Subtitles (submits a request, subject to approval/quota)
-    //   'none'  → nothing to show
+    // 'admin' → Generate Subtitles, 'user' → Request Subtitles, 'none' → nothing to show.
     function resolveMode() {
         return checkAdmin().then(function (admin) {
             if (admin) return { mode: 'admin' };
@@ -76,12 +60,14 @@
             dialog.close();
             return;
         }
-        var btn = el.closest('.actionSheet');
-        if (btn) {
-            var cancel = btn.querySelector('.btnCloseActionSheet');
+        var sheet = el.closest('.actionSheet');
+        if (sheet) {
+            var cancel = sheet.querySelector('.btnCloseActionSheet');
             if (cancel) cancel.click();
         }
     }
+
+    function parse(resp) { return typeof resp === 'string' ? JSON.parse(resp) : resp; }
 
     function generateSubtitles(itemId) {
         var url = ApiClient.getUrl('Plugins/WhisperSubs/Items/' + itemId + '/GenerateAll', { language: 'auto' });
@@ -93,167 +79,44 @@
         return ApiClient.ajax({ type: 'POST', url: url, dataType: 'json' });
     }
 
-    function translateItem(itemId, target) {
-        var url = ApiClient.getUrl('Plugins/WhisperSubs/Items/' + itemId + '/Translate', { target: target });
-        return ApiClient.ajax({ type: 'POST', url: url, dataType: 'json' });
-    }
-
-    function requestTranslation(itemId, target) {
-        var url = ApiClient.getUrl('Plugins/WhisperSubs/Items/' + itemId + '/Request', { language: 'auto', target: target });
-        return ApiClient.ajax({ type: 'POST', url: url, dataType: 'json' });
-    }
-
-    // A viewer's translation errors map to fixed text by status only: no server text reaches a viewer.
-    function userTranslateErrorText(xhr) {
-        var status = xhr && xhr.status;
-        if (status === 409) return 'WhisperSubs: That language cannot be made on this server right now';
-        if (status === 400) return 'WhisperSubs: This title cannot be translated';
-        return userRequestErrorText(xhr);
-    }
-
-    // An admin sees the server's reason when the rejection carries a JSON body; otherwise the status.
-    function adminTranslateErrorText(xhr) {
-        var fallback = 'WhisperSubs: Could not queue the translation (HTTP ' + ((xhr && xhr.status) || '?') + ')';
-        if (!xhr || typeof xhr.json !== 'function') return Promise.resolve(fallback);
-        return xhr.json().then(function (body) {
-            return body && typeof body.error === 'string' && body.error ? 'WhisperSubs: ' + body.error : fallback;
-        }).catch(function () { return fallback; });
-    }
-
-    function runTranslate(mode, itemId, target, name, setStatus) {
-        if (mode === 'admin') {
-            setStatus('WhisperSubs: Queuing translation...');
-            return translateItem(itemId, target).then(function (response) {
-                var data = typeof response === 'string' ? JSON.parse(response) : response;
-                var count = data && data.queued != null ? data.queued : 0;
-                setStatus('WhisperSubs: Queued ' + count + ' title(s) for ' + name +
-                    '. Titles that already have it, or whose audio is already ' + name + ', are skipped.');
-            }).catch(function (xhr) {
-                return adminTranslateErrorText(xhr).then(setStatus);
-            });
-        }
-        setStatus('WhisperSubs: Requesting translation...');
-        return requestTranslation(itemId, target).then(function (response) {
-            var data = typeof response === 'string' ? JSON.parse(response) : response;
-            setStatus(userRequestResultText(data));
-        }).catch(function (xhr) {
-            setStatus(userTranslateErrorText(xhr));
-        });
-    }
-
-    // Whether the server translates this item: a movie, episode or other video, a season or a series.
-    // Collections, albums, people and folders get no list, since the server would refuse the pick. Any
-    // lookup error answers no, so the list is left out rather than offered where it cannot work.
-    function isTranslatableItem(itemId) {
-        try {
-            return ApiClient.getItem(ApiClient.getCurrentUserId(), itemId).then(function (item) {
-                return !!item && (item.MediaType === 'Video' || item.Type === 'Series' || item.Type === 'Season');
-            }).catch(function () { return false; });
-        } catch (e) {
-            return Promise.resolve(false);
-        }
-    }
-
-    // "Translate into…" next to the Subtitles button. Native <select>; option labels and every status
-    // message go through textContent.
-    function injectTranslateControl(row, anchor, mode, itemId) {
-        Promise.all([getTranslationTargets(), isTranslatableItem(itemId)]).then(function (found) {
-            var targets = found[0];
-            if (!found[1]) return;
-            if (!targets || targets.length === 0) return;
-            if (row.querySelector('.btnWhisperSubsTranslate')) return; // guard against a double inject
-
-            var select = document.createElement('select');
-            select.className = 'btnWhisperSubsTranslate detailButton';
-            select.setAttribute('aria-label', 'Translate into');
-
-            var placeholder = document.createElement('option');
-            placeholder.value = '';
-            placeholder.textContent = 'Translate into\u2026';
-            select.appendChild(placeholder);
-
-            var names = {};
-            for (var i = 0; i < targets.length; i++) {
-                var t = targets[i];
-                if (!t || typeof t.code !== 'string') continue;
-                var opt = document.createElement('option');
-                opt.value = t.code;
-                opt.textContent = typeof t.name === 'string' ? t.name : t.code;
-                names[t.code] = opt.textContent;
-                select.appendChild(opt);
-            }
-
-            var status = document.createElement('span');
-            status.className = 'whisperSubsTranslateStatus';
-            status.setAttribute('role', 'status');
-            function setStatus(text) { status.textContent = text; }
-
-            select.addEventListener('change', function () {
-                var code = select.value;
-                if (!code) return;
-                select.disabled = true;
-                runTranslate(mode, itemId, code, names[code] || code, setStatus).then(function () {
-                    select.value = '';
-                    setTimeout(function () { select.disabled = false; }, 3000); // debounce repeat picks
-                });
-            });
-
-            if (anchor && anchor.parentNode === row) {
-                anchor.insertAdjacentElement('afterend', select);
-            } else {
-                row.appendChild(select);
-            }
-            select.insertAdjacentElement('afterend', status);
-        });
+    function getQueueState(itemId) {
+        var url = ApiClient.getUrl('Plugins/WhisperSubs/Items/' + itemId + '/QueueState');
+        return ApiClient.ajax({ type: 'GET', url: url, dataType: 'json' }).then(parse);
     }
 
     function getItemRequestStatus(itemId) {
-        try {
-            var url = ApiClient.getUrl('Plugins/WhisperSubs/Items/' + itemId + '/RequestStatus');
-            return ApiClient.ajax({ type: 'GET', url: url, dataType: 'json' }).then(function (resp) {
-                return typeof resp === 'string' ? JSON.parse(resp) : resp;
-            }).catch(function () { return null; });
-        } catch (e) {
-            return Promise.resolve(null);
-        }
-    }
-
-    // Client-side result text for a user request. Branches on the server's state ENUM name only (a
-    // constant), never echoing server free-text — keeps this XSS-safe even though titles/usernames can
-    // contain markup.
-    function userRequestResultText(data) {
-        var state = data && data.state;
-        if (state === 'Queued') return 'WhisperSubs: Requested — added to the queue';
-        if (state === 'Pending') return 'WhisperSubs: Requested — pending admin approval';
-        return 'WhisperSubs: Subtitle request submitted';
+        var url = ApiClient.getUrl('Plugins/WhisperSubs/Items/' + itemId + '/RequestStatus');
+        return ApiClient.ajax({ type: 'GET', url: url, dataType: 'json' }).then(parse);
     }
 
     function userRequestErrorText(xhr) {
         var status = xhr && xhr.status;
-        if (status === 429) return 'WhisperSubs: You have reached your request limit — try again later';
-        if (status === 503) return 'WhisperSubs: The request queue is full — try again later';
-        return 'WhisperSubs: Could not submit request';
+        if (status === 429) return 'You have reached your subtitle request limit. Try again later.';
+        if (status === 503) return 'The subtitle queue is full. Try again later.';
+        return 'Could not request subtitles';
     }
 
     function runAction(mode, itemId) {
         if (mode === 'admin') {
-            showToast('WhisperSubs: Queuing...');
             return generateSubtitles(itemId).then(function (response) {
-                var data = typeof response === 'string' ? JSON.parse(response) : response;
-                var count = data && data.queued != null ? data.queued : (data && data.count) || 1;
-                showToast('WhisperSubs: Queued ' + count + ' item(s) for subtitle generation');
+                var data = parse(response) || {};
+                var queued = data.queued != null ? data.queued : 1;
+                showToast(queued > 0 ? 'Subtitles requested' : 'Subtitles were already requested');
+                if (itemId === pageItemId()) watchItem(itemId, mode, true);
             }).catch(function () {
-                showToast('WhisperSubs: Failed to queue generation');
+                showToast('Could not request subtitles');
             });
         }
-        showToast('WhisperSubs: Requesting...');
         return requestSubtitles(itemId).then(function (response) {
-            var data = typeof response === 'string' ? JSON.parse(response) : response;
-            showToast(userRequestResultText(data));
+            var data = parse(response) || {};
+            showToast(data.state === 'Pending' ? 'Subtitles requested. Waiting for approval.' : 'Subtitles requested');
+            if (itemId === pageItemId()) watchItem(itemId, mode, true);
         }).catch(function (xhr) {
             showToast(userRequestErrorText(xhr));
         });
     }
+
+    // ── ⋮ menu entry ──
 
     function createMenuItem(itemId, mode) {
         var label = mode === 'admin' ? 'Generate Subtitles' : 'Request Subtitles';
@@ -284,6 +147,7 @@
     function injectIntoActionSheet(sheet) {
         if (!pendingItemId) return;
         if (sheet.querySelector('.btnWhisperSubs')) return;
+        var itemId = pendingItemId;
 
         resolveMode().then(function (info) {
             if (info.mode === 'none') return;
@@ -291,7 +155,7 @@
 
             var scroller = sheet.querySelector('.actionSheetScroller') || sheet;
             var cancelDiv = scroller.querySelector('.buttons');
-            var menuItem = createMenuItem(pendingItemId, info.mode);
+            var menuItem = createMenuItem(itemId, info.mode);
 
             if (cancelDiv) {
                 scroller.insertBefore(menuItem, cancelDiv);
@@ -302,7 +166,6 @@
     }
 
     function watchForActionSheet() {
-        // Disconnect any previous observer
         if (menuObserver) menuObserver.disconnect();
 
         menuObserver = new MutationObserver(function (mutations) {
@@ -331,7 +194,6 @@
 
         menuObserver.observe(document.body, { childList: true, subtree: true });
 
-        // Auto-disconnect after 3 seconds
         setTimeout(function () {
             if (menuObserver) {
                 menuObserver.disconnect();
@@ -347,18 +209,11 @@
             var trigger = e.target.closest('.btnMoreCommands, [data-action="menu"]');
             if (!trigger) return;
 
-            // Try to get item ID from the nearest card/item element
             var card = trigger.closest('[data-id]');
             if (card) {
                 pendingItemId = card.getAttribute('data-id');
             } else {
-                // Detail page fallback: extract from URL hash
-                var hash = window.location.hash || '';
-                var q = hash.indexOf('?');
-                if (q !== -1) {
-                    var params = new URLSearchParams(hash.substring(q + 1));
-                    pendingItemId = params.get('id');
-                }
+                pendingItemId = pageItemId();
             }
 
             if (pendingItemId) {
@@ -369,98 +224,177 @@
         }
     }, true); // capture phase to run before Jellyfin's handler
 
-    // Inject a visible "Generate/Request Subtitles" button onto the item detail page (issue #94/#112),
-    // in addition to the three-dot context-menu item above. Fail-silent: never throw into the host page.
-    function injectDetailButton() {
-        try {
-            var page = document.querySelector('.libraryPage:not(.hide), .itemDetailPage:not(.hide), .detailPage:not(.hide)');
-            if (!page) return;
+    // ── "Subtitles requested" note on the item page ──
 
-            // Read the item id from the URL hash at this moment into a LOCAL var
-            // (deliberately NOT the module-global pendingItemId, which tracks the ⋮ menu target).
-            var hash = window.location.hash || '';
-            var m = hash.match(/[?&]id=([^&]+)/);
-            if (!m) return;
-            var itemId = decodeURIComponent(m[1]);
+    // watch = { itemId, mode, text, seen, timer, baseSubs, finishing, idleSince }
+    // One watch at a time, for the title on screen. An idle watch (nothing in progress) stays so the DOM
+    // observer doesn't ask the server again on every repaint; it is re-checked after a minute.
+    var watch = null;
 
-            // Different Jellyfin versions use different button-row classes.
-            var row = page.querySelector('.mainDetailButtons, .detailButtons, .itemActionsBottom, .detailButtonsContainer');
-            if (!row) return;
+    function pageItemId() {
+        var m = (window.location.hash || '').match(/[?&]id=([^&]+)/);
+        return m ? decodeURIComponent(m[1]) : null;
+    }
 
-            if (row.querySelector('.btnWhisperSubsDetail')) return;
+    function detailRow() {
+        var page = document.querySelector('.itemDetailPage:not(.hide), .detailPage:not(.hide), .libraryPage:not(.hide)');
+        if (!page) return null;
+        return page.querySelector('.mainDetailButtons, .detailButtons, .itemActionsBottom, .detailButtonsContainer');
+    }
 
-            resolveMode().then(function (info) {
-                if (info.mode === 'none') return;
-                if (row.querySelector('.btnWhisperSubsDetail')) return; // re-check after async
-
-                var label = info.mode === 'admin' ? 'Subtitles' : 'Request Subs';
-
-                var btn = document.createElement('button');
-                btn.setAttribute('is', 'emby-button');
-                btn.type = 'button';
-                btn.className = 'button-flat detailButton emby-button btnWhisperSubsDetail';
-                btn.title = info.mode === 'admin' ? 'Generate subtitles' : 'Request subtitles';
-                btn.innerHTML =
-                    '<div class="detailButton-content">' +
-                        '<span class="material-icons detailButton-icon subtitles" aria-hidden="true"></span>' +
-                        '<span class="detailButton-icon-text"></span>' +
-                    '</div>';
-                // Label via textContent (never innerHTML) so the injected payload stays static/safe.
-                btn.querySelector('.detailButton-icon-text').textContent = label;
-
-                btn.addEventListener('click', function (e) {
-                    e.preventDefault();
-                    if (btn.disabled) return;
-                    btn.disabled = true;
-                    runAction(info.mode, itemId).then(function () {
-                        setTimeout(function () { btn.disabled = false; }, 3000); // debounce double-clicks
-                    });
-                });
-
-                row.appendChild(btn);
-                injectTranslateControl(row, btn, info.mode, itemId);
-
-                // For a user, reflect any existing active request on the button (persistent feedback).
-                if (info.mode === 'user') {
-                    getItemRequestStatus(itemId).then(function (st) {
-                        if (st && st.state) {
-                            btn.querySelector('.detailButton-icon-text').textContent = (st.state === 'Pending') ? 'Requested' : 'Queued';
-                            btn.title = (st.state === 'Pending') ? 'Subtitle request pending approval' : 'Subtitle request queued';
-                            btn.disabled = true;
-                        }
-                    });
-                }
-            });
-        } catch (err) {
-            console.debug('[WhisperSubs] injectDetailButton error', err);
+    function renderNote() {
+        var row = detailRow();
+        if (!row) return;
+        var note = row.querySelector('.whisperSubsNote');
+        var show = watch && watch.text && pageItemId() === watch.itemId;
+        if (!show) {
+            if (note) note.remove();
             return;
         }
+        if (!note) {
+            note = document.createElement('div');
+            note.className = 'whisperSubsNote';
+            note.setAttribute('role', 'status');
+            note.style.cssText = 'display:inline-flex;align-items:center;gap:0.45em;margin:0 0.8em;opacity:0.85;font-size:0.95em;white-space:nowrap;';
+            note.innerHTML = '<span class="material-icons subtitles" aria-hidden="true" style="font-size:1.3em;"></span><span class="whisperSubsNoteText"></span>';
+            row.appendChild(note);
+        }
+        var t = note.querySelector('.whisperSubsNoteText');
+        if (t.textContent !== watch.text) t.textContent = watch.text; // only on change: this runs from a DOM observer
     }
 
-    // Jellyfin rebuilds the detail DOM on each SPA navigation, so re-run on nav + render.
-    var detailInjectTimer = null;
-    function scheduleDetailInject() {
-        // Cheap early-exit: this fires on every DOM mutation via the body observer, so on non-detail
-        // pages (library grids, home, search) do almost nothing. A detail page always carries an item
-        // id in the hash; if there's none, skip without touching the timer.
-        if ((window.location.hash || '').indexOf('id=') === -1) return;
-        if (detailInjectTimer) clearTimeout(detailInjectTimer);
-        detailInjectTimer = setTimeout(injectDetailButton, 150);
+    function subtitleCount(itemId) {
+        return ApiClient.getItem(ApiClient.getCurrentUserId(), itemId).then(function (item) {
+            var streams = (item && item.MediaStreams) || [];
+            var n = 0;
+            for (var i = 0; i < streams.length; i++) if (streams[i].Type === 'Subtitle') n++;
+            return { count: n, leaf: !!(item && !item.IsFolder) };
+        }).catch(function () { return { count: -1, leaf: false }; });
     }
-    window.addEventListener('hashchange', scheduleDetailInject);
-    window.addEventListener('popstate', scheduleDetailInject);
-    var detailObserver = new MutationObserver(scheduleDetailInject);
-    detailObserver.observe(document.body, { childList: true, subtree: true });
-    scheduleDetailInject(); // initial attempt
 
-    // Visible (console.log, not console.debug which browsers hide by default) so an admin can confirm
-    // in DevTools that the injected script actually loaded — and see which mode applies. (Issue #94/#112.)
+    function stopWatch() {
+        if (watch && watch.timer) clearTimeout(watch.timer);
+        watch = null;
+        renderNote();
+    }
+
+    // Starts (or restarts) watching an item. `justRequested` shows the note at once, before the first poll.
+    function watchItem(itemId, mode, justRequested) {
+        if (watch && watch.itemId === itemId && !justRequested && !watch.idleSince) return;
+        if (watch && watch.timer) clearTimeout(watch.timer);
+        watch = { itemId: itemId, mode: mode, text: justRequested ? 'Subtitles requested' : null, seen: !!justRequested, timer: null, baseSubs: null, finishing: false, idleSince: 0 };
+        var w = watch;
+        subtitleCount(itemId).then(function (s) { if (w === watch) w.baseSubs = s; });
+        renderNote();
+        poll(w, justRequested ? 3000 : 0);
+    }
+
+    function poll(w, delay) {
+        w.timer = setTimeout(function () {
+            if (w !== watch) return;
+            var check = w.mode === 'admin'
+                ? getQueueState(w.itemId).then(function (st) {
+                    var active = (st.queued || 0) + (st.running || 0);
+                    if (!active) return null;
+                    return st.items > 1 ? 'Subtitles requested (' + active + ' to do)' : 'Subtitles requested';
+                })
+                : getItemRequestStatus(w.itemId).then(function (st) {
+                    if (!st || !st.state) return null;
+                    if (st.state === 'Pending') return 'Subtitles requested (waiting for approval)';
+                    if (st.state === 'Queued') return 'Subtitles requested';
+                    return null;
+                });
+            check.then(function (text) {
+                if (w !== watch) return;
+                if (text) {
+                    w.seen = true;
+                    w.text = text;
+                    renderNote();
+                    poll(w, POLL_MS);
+                } else if (w.seen) {
+                    finish(w);
+                } else {
+                    w.text = null; // nothing in progress for this title
+                    w.idleSince = Date.now();
+                    renderNote();
+                }
+            }).catch(function () {
+                if (w === watch) poll(w, POLL_MS * 2);
+            });
+        }, delay);
+    }
+
+    function idle(w) {
+        if (w.timer) clearTimeout(w.timer);
+        w.timer = null; w.text = null; w.seen = false; w.finishing = false; w.idleSince = Date.now();
+        renderNote();
+    }
+
+    // The work ended. Wait for Jellyfin to list the new subtitle, then reload so its menu shows it.
+    function finish(w) {
+        if (w.finishing) return;
+        w.finishing = true;
+        var started = Date.now();
+        function check() {
+            if (w !== watch) return;
+            subtitleCount(w.itemId).then(function (s) {
+                if (w !== watch) return;
+                var base = w.baseSubs && w.baseSubs.count >= 0 ? w.baseSubs.count : -1;
+                var leaf = s.leaf;
+                if (leaf && base >= 0 && s.count > base) {
+                    idle(w);
+                    showToast('Subtitles ready');
+                    if (pageItemId() === w.itemId) setTimeout(function () { window.location.reload(); }, 800);
+                    return;
+                }
+                if (!leaf || base < 0 || Date.now() - started > SUBS_WAIT_MS) {
+                    idle(w);
+                    if (leaf && base >= 0) showToast('Subtitles finished, but no new subtitle appeared. The WhisperSubs log has the details.');
+                    return;
+                }
+                w.timer = setTimeout(check, 5000);
+            });
+        }
+        check();
+    }
+
+    // Jellyfin rebuilds the detail DOM on each SPA navigation: keep the note attached and start
+    // watching whatever title is on screen (one check; the note only appears if work is in progress).
+    var detailTimer = null;
+    function onPageChange() {
+        if (detailTimer) clearTimeout(detailTimer);
+        detailTimer = setTimeout(function () {
+            var id = pageItemId();
+            if (!id || !detailRow()) {
+                if (watch && !id) stopWatch();
+                return;
+            }
+            var stale = watch && watch.itemId === id && watch.idleSince && Date.now() - watch.idleSince > 60000;
+            if (!watch || watch.itemId !== id || stale) {
+                resolveMode().then(function (info) {
+                    if (info.mode === 'none' || pageItemId() !== id) return;
+                    if (!watch || watch.itemId !== id || (watch.idleSince && Date.now() - watch.idleSince > 60000)) watchItem(id, info.mode, false);
+                });
+            } else {
+                renderNote();
+            }
+        }, 200);
+    }
+    window.addEventListener('hashchange', onPageChange);
+    window.addEventListener('popstate', onPageChange);
+    new MutationObserver(function () {
+        // Cheap early exit on pages that are not an item's page.
+        if ((window.location.hash || '').indexOf('id=') === -1 && !watch) return;
+        onPageChange();
+    }).observe(document.body, { childList: true, subtree: true });
+    onPageChange();
+
     console.log('[WhisperSubs] client script loaded');
     resolveMode().then(function (info) {
         if (info.mode === 'admin') {
-            console.log('[WhisperSubs] administrator — "Generate Subtitles" button + menu and "Translate into" list enabled');
+            console.log('[WhisperSubs] administrator: "Generate Subtitles" in the ⋮ menu');
         } else if (info.mode === 'user') {
-            console.log('[WhisperSubs] user requests enabled — "Request Subtitles" button + menu and "Translate into" list enabled');
+            console.log('[WhisperSubs] user requests enabled: "Request Subtitles" in the ⋮ menu');
         } else {
             console.log('[WhisperSubs] no WhisperSubs entry: you are not an administrator and user requests are disabled by the admin');
         }
