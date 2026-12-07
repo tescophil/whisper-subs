@@ -118,8 +118,26 @@
 
     // ── ⋮ menu entry ──
 
-    function createMenuItem(itemId, mode) {
-        var label = mode === 'admin' ? 'Generate Subtitles' : 'Request Subtitles';
+    // Whether WhisperSubs already has this title in hand (queued, being made, or a request awaiting
+    // approval). Resolves to the note text, or null; rejects when the server can't be asked.
+    function inHandText(itemId, mode) {
+        var check = mode === 'admin'
+            ? getQueueState(itemId).then(function (st) {
+                var active = (st.queued || 0) + (st.running || 0);
+                if (!active) return null;
+                return st.items > 1 ? 'Subtitles requested (' + active + ' to do)' : 'Subtitles requested';
+            })
+            : getItemRequestStatus(itemId).then(function (st) {
+                if (!st || !st.state) return null;
+                if (st.state === 'Pending') return 'Subtitles requested (waiting for approval)';
+                if (st.state === 'Queued') return 'Subtitles requested';
+                return null;
+            });
+        return check;
+    }
+
+    function createMenuItem(itemId, mode, busyText) {
+        var label = busyText || (mode === 'admin' ? 'Generate Subtitles' : 'Request Subtitles');
 
         // Match Jellyfin's exact action sheet button structure.
         var btn = document.createElement('button');
@@ -136,6 +154,15 @@
         // Label via textContent (never innerHTML) so the injected payload stays static/safe.
         btn.querySelector('.actionSheetItemText').textContent = label;
 
+        if (busyText) {
+            // Already in hand: shown greyed out so it is clear why it can't be pressed again.
+            btn.disabled = true;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.style.opacity = '0.45';
+            btn.style.pointerEvents = 'none';
+            return btn;
+        }
+
         btn.addEventListener('click', function () {
             closeDialog(btn);
             runAction(mode, itemId);
@@ -150,12 +177,17 @@
         var itemId = pendingItemId;
 
         resolveMode().then(function (info) {
-            if (info.mode === 'none') return;
+            if (info.mode === 'none') return null;
+            // A failed check leaves the entry usable: the server refuses a true duplicate anyway.
+            return inHandText(itemId, info.mode).catch(function () { return null; })
+                .then(function (busy) { return { mode: info.mode, busy: busy }; });
+        }).then(function (info) {
+            if (!info) return;
             if (sheet.querySelector('.btnWhisperSubs')) return; // re-check after async to avoid a double-inject
 
             var scroller = sheet.querySelector('.actionSheetScroller') || sheet;
             var cancelDiv = scroller.querySelector('.buttons');
-            var menuItem = createMenuItem(itemId, info.mode);
+            var menuItem = createMenuItem(itemId, info.mode, info.busy);
 
             if (cancelDiv) {
                 scroller.insertBefore(menuItem, cancelDiv);
@@ -292,19 +324,7 @@
     function poll(w, delay) {
         w.timer = setTimeout(function () {
             if (w !== watch) return;
-            var check = w.mode === 'admin'
-                ? getQueueState(w.itemId).then(function (st) {
-                    var active = (st.queued || 0) + (st.running || 0);
-                    if (!active) return null;
-                    return st.items > 1 ? 'Subtitles requested (' + active + ' to do)' : 'Subtitles requested';
-                })
-                : getItemRequestStatus(w.itemId).then(function (st) {
-                    if (!st || !st.state) return null;
-                    if (st.state === 'Pending') return 'Subtitles requested (waiting for approval)';
-                    if (st.state === 'Queued') return 'Subtitles requested';
-                    return null;
-                });
-            check.then(function (text) {
+            inHandText(w.itemId, w.mode).then(function (text) {
                 if (w !== watch) return;
                 if (text) {
                     w.seen = true;
@@ -334,6 +354,8 @@
     function finish(w) {
         if (w.finishing) return;
         w.finishing = true;
+        w.text = 'Subtitles nearly ready…';
+        renderNote();
         var started = Date.now();
         function check() {
             if (w !== watch) return;

@@ -646,6 +646,9 @@ namespace WhisperSubs.ScheduledTasks
             {
                 PluginEvents.CurrentTitle = MediaItemResolver.DisplayName(item);
                 PluginEvents.Add(PluginEvents.Kind.Started, $"Started by the daily task on {lease.Worker.Name}");
+                var sweptStarted = DateTime.UtcNow;
+                // So the item page shows "Subtitles requested" and Generate isn't offered twice for it.
+                queue.MarkSweepRunning(item.Id);
                 try
                 {
                     if (config.PauseOnPlayback)
@@ -658,6 +661,7 @@ namespace WhisperSubs.ScheduledTasks
                         await manager.GenerateSubtitleAsync(item, lease.Worker.Provider, language, cancellationToken,
                             targetEngines: new PoolTargetEngines(pool, lease, skipUnservedTargets: true));
                     }
+                    PluginEvents.Add(PluginEvents.Kind.Info, $"Finished after {PluginEvents.Duration(DateTime.UtcNow - sweptStarted)}");
                     CountSweptItem();
                 }
                 catch (LanguageNotCoveredException)
@@ -678,11 +682,13 @@ namespace WhisperSubs.ScheduledTasks
                 catch (Exception ex)
                 {
                     Interlocked.Increment(ref failed);
+                    PluginEvents.Add(PluginEvents.Kind.Failed, ex.Message);
                     _logger.LogError(ex, "Failed to generate subtitle for {ItemName}", item.Name);
                     CountSweptItem();
                 }
                 finally
                 {
+                    queue.MarkSweepDone(item.Id);
                     pool.Release(lease.Key, MediaItemResolver.DisplayName(item));
                 }
             }

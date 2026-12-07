@@ -429,12 +429,28 @@ namespace WhisperSubs.Controller
             var wanted = new HashSet<string>(itemIds.Select(id => id.ToString("N")), System.StringComparer.Ordinal);
             if (wanted.Count == 0) return (0, 0);
             var running = new HashSet<string>(
-                _inFlight.Keys.Select(k => k.Split('|')[0]).Where(wanted.Contains), System.StringComparer.Ordinal);
+                _inFlight.Keys.Select(k => k.Split('|')[0])
+                    .Concat(_sweepRunning.Keys.Select(id => id.ToString("N")))
+                    .Where(wanted.Contains), System.StringComparer.Ordinal);
             var queued = new HashSet<string>(
                 _lanes.Snapshot().Select(e => e.Value.Item.Id.ToString("N")).Where(id => wanted.Contains(id) && !running.Contains(id)),
                 System.StringComparer.Ordinal);
             return (queued.Count, running.Count);
         }
+
+        // Titles the daily task's own sweep is working on now. The sweep runs titles outside the lanes and
+        // _inFlight, so without this the item page could not tell they were in hand, and Generate on one of
+        // them would queue a second job for the same title.
+        private readonly ConcurrentDictionary<System.Guid, byte> _sweepRunning = new();
+
+        /// <summary>The daily task started work on a title.</summary>
+        public void MarkSweepRunning(System.Guid itemId) => _sweepRunning[itemId] = 0;
+
+        /// <summary>The daily task finished, failed or stopped work on a title.</summary>
+        public void MarkSweepDone(System.Guid itemId) => _sweepRunning.TryRemove(itemId, out _);
+
+        /// <summary>Whether the daily task is working on this title right now.</summary>
+        public bool IsSweepRunning(System.Guid itemId) => _sweepRunning.ContainsKey(itemId);
 
         // ── Per-title progress for windowed engines (akou, local Qwen3-ASR) ──
         // A windowed title is sent in pieces (600 s by default), so which piece is running says how far
@@ -796,7 +812,8 @@ namespace WhisperSubs.Controller
             lock (_dispatchGate)
             {
                 // If the same unit is mid-transcription, don't queue a duplicate — the running pass covers it.
-                if (_inFlight.ContainsKey(key)) return false;
+                // That includes a title the daily task is working on right now.
+                if (_inFlight.ContainsKey(key) || (jobTarget == null && _sweepRunning.ContainsKey(item.Id))) return false;
 
                 var outcome = _lanes.Enqueue(key, (int)tier, new SubtitleWorkItem
                 {
