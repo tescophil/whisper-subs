@@ -11,7 +11,62 @@
   <a href="https://owndata.club/projects/jellyfin/"><img src="https://owndata.club/assets/badge/member.svg" alt="Member of OwnDataClub"></a>
 </p>
 
-> **This fork** ([tescophil/whisper-subs](https://github.com/tescophil/whisper-subs)) replaces the settings page with a simpler one: **Status**, **Log** and **Settings** tabs, with every other setting under **Show advanced**. The original page is still there as "Open the classic settings page" (Local engine tab). To install, add this repository in Jellyfin under **Dashboard > Plugins > Repositories**: `https://github.com/tescophil/whisper-subs/releases/latest/download/manifest.json`
+## About this fork
+
+**[tescophil/whisper-subs](https://github.com/tescophil/whisper-subs)** is a fork of [GeiserX/whisper-subs](https://github.com/GeiserX/whisper-subs) that keeps the original engine and makes the plugin simpler to set up and to watch, especially with an [akou](https://github.com/GeiserX/akou) server on another machine. Everything below "About this fork" is the original project's README, and its install steps point at the original plugin.
+
+**To install this fork**, add this repository in Jellyfin under **Dashboard > Plugins > Repositories**:
+
+```
+https://github.com/tescophil/whisper-subs/releases/latest/download/manifest.json
+```
+
+Then install **WhisperSubs** from the catalogue. After an update, restart the Jellyfin service itself (for example `sudo systemctl restart jellyfin`) rather than restarting from the dashboard, and reload the browser page (Ctrl+F5).
+
+### A new settings page
+
+- **Whisper Subs** in the sidebar, with a closed-caption icon, opens a dashboard with the plugin's logo, its name and a chip showing whether the transcription server is ready.
+- Only two tabs by default: **Status** and **Log**. **Show advanced** adds **Settings**, the engine's own tab, the finer settings (Files, Timing, Detection, Queue, Requests) and **Classic menu**, which is the original settings page, unchanged.
+- **Settings** has three parts: **Transcription service** (Local engine or Remote engine), **What to make** and **When to run**. Choosing an engine shows only that engine's tab.
+- **Remote engine** holds the akou server's address and key, a **Test connection** button that reports akou's version, its models and whether the fast model is installed, a choice between the **best** model (Qwen3-ASR) and the **fast** one (Parakeet, about eight times faster than best on a CPU), and the akou setup commands, including fetching the fast model.
+
+### Status tab
+
+- The title being worked on, named in full (for example "Becker, Season 2, Episode 9, Hate Thy Neighbor"), with a live progress bar fed by akou's own progress reports: what stage it is at, how far through, and an estimate of the time left.
+- Counts of queued, done and failed titles, and an **Up next** list in run order. A ✕ removes a single title, and **Clear queue** (pressed twice to confirm) empties the queue.
+- A line about the akou server: whether it is ready, whether it translates, and how many jobs it has.
+- A warning, with a **Stop them** button, when akou is still working on jobs a previous run of the plugin left behind. A separate warning appears when akou is running WhisperSubs jobs that this copy of the plugin did not send, such as from another Jellyfin using the same key.
+
+### Log tab
+
+- The plugin's own event log, colour-coded by kind: requests, titles queued, started, audio sent to the server and results received (with akou job ids, sizes and timings), subtitles saved, titles skipped and why, failures, warnings and daily-task runs.
+- Filter pills for each kind, **Keep scrolled to the newest**, **Copy**, **Clear** (pressed twice to confirm), and a switch to view Jellyfin's own log file instead. The last 3,000 events are kept across restarts.
+
+### Title pages
+
+- The extra Subtitles button and the "Translate into…" drop-down are gone. Subtitles are asked for from the title's ⋮ menu (**Generate Subtitles** for admins, **Request Subtitles** for users when requests are on).
+- The menu entry only appears on things with audio to transcribe: films, episodes, videos, seasons, shows, collections and music. Live TV channels, guide programmes, people and the like no longer get it.
+- The entry is greyed out while subtitles are queued or being made, and when the title already has them. A season or show is greyed out only when every episode in it has subtitles or is waiting for them.
+- A **Subtitles requested** note stays on the title's page until the subtitle is ready, also after leaving and coming back. It changes to "Subtitles nearly ready…", and the page reloads by itself once Jellyfin lists the new subtitle track.
+- Asking for a season or show queues only the episodes without subtitles, and a message says how many were queued and how many already had them.
+
+### Asking for subtitles from other programs
+
+- `POST /Plugins/WhisperSubs/GenerateByPath?path=<file>`, authorised with a Jellyfin API key, lets another program (a transcoder, a download manager) ask for subtitles when it has finished with a file. The path may use that machine's mount point: the end of the path is matched against the library. If Jellyfin has not added the file yet, the plugin looks again every 30 seconds for up to 30 minutes (`waitMinutes=`). Titles that already have subtitles are left alone unless `force=true` is added.
+
+### Fixes and behaviour changes
+
+- **Restarting Jellyfin from the dashboard no longer leaves the old copy of the plugin running.** That kind of restart keeps the Jellyfin process and loads the plugin again, and the old copy used to carry on sending work to akou out of sight while Status showed Idle. Its running titles now go back in the queue and their akou jobs are stopped.
+- Leftover akou jobs are judged by when the plugin loaded, not when the process started, so stopping them no longer loops.
+- akou jobs are checked every 10 seconds instead of every 60, so progress shows almost at once.
+- A title the daily task is already working on cannot be queued a second time beside it.
+- An akou row with no model chosen uses **best**, instead of an unrelated older setting.
+- The item-page script carries the plugin's version in its address, so browsers fetch the new one after an update.
+
+### Builds and releases
+
+- This fork has its own GitHub Actions workflow. Every change on `main` is built, tested and published as a release (version `4.18.0.N`), with the plugin catalogue file attached to the latest release, so Jellyfin sees an update within minutes.
+- The local Whisper engine and its models still download from the original project's releases.
 
 **WhisperSubs** is a Jellyfin plugin that writes subtitles for the titles in your library that have none, by transcribing their audio with local AI models. Download providers such as OpenSubtitles only serve what someone has uploaded, and Bazarr's Whisper path needs a second service running beside it; WhisperSubs runs inside Jellyfin and makes the subtitle from the audio, in the audio's own language, and can translate it into English or, from English audio, into 24 more languages. Transcription runs on hardware you control: an [akou](https://github.com/GeiserX/akou) server next to Jellyfin by default, or this Jellyfin server itself, plus any workers you add, and your media never reaches a third-party cloud unless you deliberately configure one.
 
