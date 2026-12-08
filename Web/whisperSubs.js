@@ -193,13 +193,27 @@
         return btn;
     }
 
+    // Only titles with a soundtrack to transcribe (and folders of them) get the entry: not live TV channels, guide
+    // programmes, people, genres, playlists and the like.
+    var SUPPORTED_TYPES = ['Movie', 'Episode', 'Video', 'MusicVideo', 'Series', 'Season', 'BoxSet', 'Folder', 'CollectionFolder', 'Audio', 'MusicAlbum'];
+    var typeCache = {};
+    function isSupportedItem(itemId) {
+        if (typeCache[itemId] !== undefined) return Promise.resolve(typeCache[itemId]);
+        return ApiClient.getItem(ApiClient.getCurrentUserId(), itemId).then(function (item) {
+            var ok = !!item && SUPPORTED_TYPES.indexOf(item.Type) !== -1;
+            typeCache[itemId] = ok;
+            return ok;
+        }).catch(function () { return true; });
+    }
+
     function injectIntoActionSheet(sheet) {
         if (!pendingItemId) return;
         if (sheet.querySelector('.btnWhisperSubs')) return;
         var itemId = pendingItemId;
 
-        resolveMode().then(function (info) {
-            if (info.mode === 'none') return null;
+        Promise.all([resolveMode(), isSupportedItem(itemId)]).then(function (r) {
+            var info = r[0];
+            if (info.mode === 'none' || !r[1]) return null;
             // A failed check leaves the entry usable: the server refuses a true duplicate anyway.
             return menuBusyText(itemId, info.mode).catch(function () { return null; })
                 .then(function (busy) { return { mode: info.mode, busy: busy }; });
