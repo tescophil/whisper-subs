@@ -160,6 +160,105 @@ namespace WhisperSubs.Api
         /// Enqueues subtitle generation for a specific item. Returns 202 immediately.
         /// A single background worker processes the queue sequentially.
         /// </summary>
+        /// <summary>
+        /// Asks for subtitles for a file by its path, for another program to call when it has finished with a file
+        /// (a transcoder, a download manager). Authenticate with a Jellyfin API key (Dashboard → API Keys), e.g.
+        /// <c>curl -X POST -H "Authorization: MediaBrowser Token=KEY" "http://jellyfin:8096/Plugins/WhisperSubs/GenerateByPath?path=/media/x.mp4"</c>.
+        /// The path may use the other machine's mount point: the end of the path is matched against the library.
+        /// A file Jellyfin has not added yet is looked for again every 30 seconds for up to <paramref name="waitMinutes"/>
+        /// minutes, so the call can come straight after asking Jellyfin to scan. With <paramref name="force"/> false
+        /// (the default) a title that already has usable subtitles is left alone.
+        /// </summary>
+        [HttpPost("GenerateByPath")]
+        public ActionResult GenerateByPath(
+            [FromQuery] string path,
+            [FromQuery] string? language = null,
+            [FromQuery] bool force = false,
+            [FromQuery] int waitMinutes = 30)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return BadRequest(new { error = "path is required" });
+            }
+
+            var config = Plugin.Instance.Configuration;
+            var targetLanguage = language ?? config.DefaultLanguage;
+            waitMinutes = Math.Clamp(waitMinutes, 0, 24 * 60);
+            var name = System.IO.Path.GetFileName(path);
+            PluginEvents.Add(PluginEvents.Kind.Request, "Asked for by another program for " + path + (force ? " (replace existing subtitles)" : string.Empty), name);
+
+            var item = FindVideoByPath(path);
+            if (item != null)
+            {
+                QueueFromPath(item, targetLanguage, force, config);
+                return Accepted(new { message = "Queued for subtitle generation", item = MediaItemResolver.DisplayName(item), language = targetLanguage });
+            }
+
+            if (waitMinutes == 0)
+            {
+                PluginEvents.Add(PluginEvents.Kind.Skipped, "No library title has this file yet", name);
+                return NotFound(new { error = "No library item has this file" });
+            }
+
+            PluginEvents.Add(PluginEvents.Kind.Info, "Not in the library yet; looking again every 30 s for up to " + waitMinutes + " min", name);
+            var queue = SubtitleQueueService.Instance;
+            var token = queue.WithShutdown(CancellationToken.None);
+            _ = Task.Run(async () =>
+            {
+                var until = DateTime.UtcNow.AddMinutes(waitMinutes);
+                try
+                {
+                    while (DateTime.UtcNow < until)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+                        var found = FindVideoByPath(path);
+                        if (found != null)
+                        {
+                            QueueFromPath(found, targetLanguage, force, Plugin.Instance.Configuration);
+                            return;
+                        }
+                    }
+
+                    PluginEvents.Add(PluginEvents.Kind.Failed, "Gave up: no library title had this file after " + waitMinutes + " min. Check that the folder is in a Jellyfin library.", name);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Waiting for {Path} to appear in the library failed", path);
+                }
+            });
+
+            return Accepted(new { message = "Not in the library yet; will queue it when Jellyfin adds it", path, waitMinutes });
+        }
+
+        private BaseItem? FindVideoByPath(string path)
+        {
+            if (_libraryManager.FindByPath(path, false) is Video exact)
+            {
+                return exact;
+            }
+
+            // Another machine's mount point: match on the end of the path among videos with the same file name.
+            var fileName = System.IO.Path.GetFileName(path);
+            var candidates = _libraryManager.GetItemList(new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video, BaseItemKind.MusicVideo },
+                IsVirtualItem = false,
+                Recursive = true,
+            }).Where(i => i is Video && !string.IsNullOrEmpty(i.Path) && string.Equals(System.IO.Path.GetFileName(i.Path), fileName, StringComparison.Ordinal)).ToList();
+            var best = PathMatch.Best(path, candidates.Select(i => i.Path));
+            return best == null ? null : candidates.First(i => i.Path == best);
+        }
+
+        private void QueueFromPath(BaseItem item, string language, bool force, PluginConfiguration config)
+        {
+            var queue = SubtitleQueueService.Instance;
+            queue.Enqueue(item, language, config.AdminRequestTier, force);
+            queue.EnsureDispatching(GetSubtitleManager(), config, _loggerFactory, _logger, CancellationToken.None);
+        }
+
         [HttpPost("Items/{itemId}/Generate")]
         public ActionResult GenerateSubtitle(
             [FromRoute] string itemId,
