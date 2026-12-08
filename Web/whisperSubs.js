@@ -151,7 +151,9 @@
     function menuBusyText(itemId, mode) {
         if (mode !== 'admin') return inHandText(itemId, mode);
         return getQueueState(itemId).then(function (st) {
-            if (!st || st.container) return null;
+            if (!st) return null;
+            // A season or show: greyed only when every title in it has subtitles, or is waiting for them.
+            if (st.container) return st.hasSubtitles ? 'All have subtitles' : (st.allRequested ? 'Subtitles requested' : null);
             if ((st.queued || 0) + (st.running || 0)) return 'Subtitles requested';
             if (st.hasSubtitles) return 'Already has subtitles';
             return null;

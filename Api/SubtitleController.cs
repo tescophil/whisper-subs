@@ -324,20 +324,37 @@ namespace WhisperSubs.Api
                     return NotFound(new { error = "Item not found" });
                 }
 
+                var config = Plugin.Instance.Configuration;
                 var ids = new List<Guid> { item.Id };
+                var leaves = new List<BaseItem>();
                 if (item.IsFolder && MediaItemResolver.IsAllowedGenerateTarget(item))
                 {
-                    var config = Plugin.Instance.Configuration;
-                    ids.AddRange(MediaItemResolver.ResolveLeafItems(item, config.EnableLyricsGeneration, _libraryManager).Select(c => c.Id));
+                    leaves = MediaItemResolver.ResolveLeafItems(item, config.EnableLyricsGeneration, _libraryManager).ToList();
+                    ids.AddRange(leaves.Select(c => c.Id));
                 }
 
                 var (queued, running) = SubtitleQueueService.Instance.ItemState(ids);
 
-                // For a single title, whether it already has a subtitle the item page should not offer to
-                // make again: any text subtitle (not a forced-only one), WhisperSubs' own included.
-                var hasSubtitles = !item.IsFolder && AlreadySubtitled(item, Plugin.Instance.Configuration);
+                // Whether there is nothing left to make: for a single title, any text subtitle (not a forced-only
+                // one), WhisperSubs' own included; for a season or show, that for every title in it.
+                bool hasSubtitles;
+                var allRequested = false;
+                if (!item.IsFolder)
+                {
+                    hasSubtitles = AlreadySubtitled(item, config);
+                }
+                else
+                {
+                    var missing = leaves.Where(l => !AlreadySubtitled(l, config)).Select(l => l.Id).ToList();
+                    hasSubtitles = leaves.Count > 0 && missing.Count == 0;
+                    if (missing.Count > 0)
+                    {
+                        var (q, r) = SubtitleQueueService.Instance.ItemState(missing);
+                        allRequested = q + r >= missing.Count;
+                    }
+                }
 
-                return Ok(new { queued, running, items = ids.Count, container = item.IsFolder, hasSubtitles });
+                return Ok(new { queued, running, items = ids.Count, container = item.IsFolder, hasSubtitles, allRequested });
             }
             catch (Exception ex)
             {
