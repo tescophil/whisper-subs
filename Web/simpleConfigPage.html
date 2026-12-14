@@ -139,6 +139,13 @@
 
                 <!-- ═════════════ STATUS ═════════════ -->
                 <section class="ws-tab" data-tab="status">
+                    <div class="ws-stats">
+                        <div class="ws-stat all"><b id="stQueued">–</b><span>Queued</span></div>
+                        <div class="ws-stat ok"><b id="stDone">–</b><span>Done this session</span></div>
+                        <div class="ws-stat bad"><b id="stFailed">–</b><span>Failed</span></div>
+                        <div class="ws-stat warn" id="stTaskWrap" style="display:none;"><b id="stTask">–</b><span>Checked by the daily task</span></div>
+                    </div>
+
                     <div class="ws-card">
                         <div class="ws-now">
                             <span class="ws-dot" id="stDot"></span>
@@ -156,13 +163,6 @@
                             <div id="stOrphansText" style="margin-bottom:0.6em;"></div>
                             <button is="emby-button" type="button" class="raised" id="stOrphansStop"><span>Stop them</span></button>
                         </div>
-                    </div>
-
-                    <div class="ws-stats">
-                        <div class="ws-stat all"><b id="stQueued">–</b><span>Queued</span></div>
-                        <div class="ws-stat ok"><b id="stDone">–</b><span>Done this session</span></div>
-                        <div class="ws-stat bad"><b id="stFailed">–</b><span>Failed</span></div>
-                        <div class="ws-stat warn" id="stTaskWrap" style="display:none;"><b id="stTask">–</b><span>Checked by the daily task</span></div>
                     </div>
 
                     <div class="ws-card">
