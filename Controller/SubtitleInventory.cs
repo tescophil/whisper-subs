@@ -101,6 +101,51 @@ namespace WhisperSubs.Controller
         }
 
         /// <summary>
+        /// True when one of <paramref name="files"/> (names or paths from the media folder) is a usable subtitle
+        /// for the video named <paramref name="mediaBaseName"/> in <paramref name="desiredLanguage"/>: the same
+        /// rules as <see cref="HasUsableSubtitle"/>, read from the name (<c>Title.en.srt</c>,
+        /// <c>Title.eng.sdh.srt</c>) instead of from Jellyfin's stream list. The language is the first part of
+        /// the name that is one, so the "hi" (hearing impaired) of <c>Title.en.hi.srt</c> is not Hindi. A name
+        /// with no language does not count, as a stream without one does not. Pure.
+        /// </summary>
+        internal static bool HasUsableSidecar(
+            IEnumerable<string> files,
+            string mediaBaseName,
+            string desiredLanguage,
+            bool ignoreForced,
+            bool requireText,
+            string label)
+        {
+            var wanted = NormalizeLang(desiredLanguage);
+            if (wanted == null || string.IsNullOrEmpty(mediaBaseName)) return false;
+            var extensions = UsableSubtitleExtensions(requireText);
+
+            foreach (var file in files)
+            {
+                var name = System.IO.Path.GetFileName(file);
+                var extension = System.IO.Path.GetExtension(name);
+                if (!name.StartsWith(mediaBaseName + ".", StringComparison.Ordinal)
+                    || name.Length <= mediaBaseName.Length + 1 + extension.Length) continue;
+                var known = false;
+                foreach (var e in extensions) known |= string.Equals(e, extension, StringComparison.OrdinalIgnoreCase);
+                if (!known || SubtitleNaming.IsPluginOwnedSubtitle(name, label)) continue;
+
+                string? language = null;
+                var forced = false;
+                foreach (var part in name[(mediaBaseName.Length + 1)..^extension.Length].Split('.'))
+                {
+                    if (part.Equals("forced", StringComparison.OrdinalIgnoreCase)
+                        || part.Equals("foreign", StringComparison.OrdinalIgnoreCase)) forced = true;
+                    else if (language == null && NormalizeLang(part) is { } code
+                        && Providers.WhisperLanguages.Accepts(code)) language = code;
+                }
+
+                if (language == wanted && !(ignoreForced && forced)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// True if the path is one of the plugin's own generated outputs — a new label-anchored name
         /// (<c>.{SubtitleLabel}.</c>, e.g. <c>.WhisperSubs.</c>) OR a legacy anchor
         /// (<c>.generated.srt</c>, <c>.forced.generated.srt</c>, <c>.en.translated.srt</c>) — which must

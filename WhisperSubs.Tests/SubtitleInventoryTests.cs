@@ -580,4 +580,45 @@ public class SubtitleInventoryTests
         Assert.DoesNotContain(".sub", SubtitleInventory.UsableSubtitleExtensions(requireText: true));
         Assert.Contains(".sub", SubtitleInventory.UsableSubtitleExtensions(requireText: false));
     }
+
+    // -------------------------------------------------------------------------
+    // HasUsableSidecar: the media folder, for a file whose streams Jellyfin has not read yet
+    // -------------------------------------------------------------------------
+
+    private const string Recording = "Ludwig 2026_12_26_21_00_00 - Christmas Special";
+
+    [Theory]
+    [InlineData(".en.srt", "en", true)]
+    [InlineData(".eng.srt", "en", true)]
+    [InlineData(".en-GB.vtt", "en", true)]
+    [InlineData(".en.sdh.srt", "en", true)]
+    [InlineData(".sdh.en.SRT", "en", true)]
+    [InlineData(".en.hi.srt", "en", true)]
+    [InlineData(".en.hi.srt", "hi", false)]         // hearing impaired, not Hindi
+    [InlineData(".fr.srt", "en", false)]
+    [InlineData(".srt", "en", false)]               // no language named
+    [InlineData(".en.srt", "auto", false)]          // no language to compare with
+    [InlineData(".en.forced.srt", "en", false)]
+    [InlineData(".en.WhisperSubs.srt", "en", false)]
+    [InlineData(".en.generated.srt", "en", false)]
+    [InlineData(".en.sup", "en", false)]
+    [InlineData(".mp4", "en", false)]
+    [InlineData(".en.nfo", "en", false)]
+    [InlineData(" 2.en.srt", "en", false)]          // another title's subtitle
+    public void HasUsableSidecar_ReadsLanguageAndKindFromTheName(string tail, string wanted, bool expected)
+    {
+        var files = new[] { "/media/Ludwig/tvshow.nfo", "/media/Ludwig/" + Recording + tail };
+
+        Assert.Equal(expected, SubtitleInventory.HasUsableSidecar(
+            files, Recording, wanted, ignoreForced: true, requireText: true, label: "WhisperSubs"));
+    }
+
+    [Fact]
+    public void HasUsableSidecar_ForcedAndImage_CountWhenTheSettingsSaySo()
+    {
+        Assert.True(SubtitleInventory.HasUsableSidecar(
+            new[] { "Film.en.forced.srt" }, "Film", "en", ignoreForced: false, requireText: true, label: "WhisperSubs"));
+        Assert.True(SubtitleInventory.HasUsableSidecar(
+            new[] { "Film.en.sup" }, "Film", "en", ignoreForced: true, requireText: false, label: "WhisperSubs"));
+    }
 }

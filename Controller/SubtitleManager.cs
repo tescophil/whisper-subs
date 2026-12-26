@@ -647,17 +647,42 @@ namespace WhisperSubs.Controller
         /// language already exists" decision. Reads the item's embedded+external subtitle streams
         /// and applies the SkipIfSubtitleExists / IgnoreForcedSubtitles config. The plugin's own
         /// generated output is excluded by SubtitleInventory so it never self-satisfies.
+        /// Jellyfin lists a new file in the library before it has read the subtitles next to it, so when the
+        /// streams show none the media folder itself is checked too.
         /// </summary>
         private static bool ShouldSkipForExistingSubtitle(BaseItem item, string desiredLanguage)
         {
             var config = Plugin.Instance?.Configuration;
             if (config?.SkipIfSubtitleExists != true) return false;   // default-on but explicit
-            return SubtitleInventory.HasUsableSubtitle(
+            // #83: when the user opts to count image subs as present, don't require text.
+            var requireText = !config.CountImageSubtitlesAsPresent;
+            if (SubtitleInventory.HasUsableSubtitle(
                 SubtitleStreamReader.GetSubtitleStreams(item),
                 desiredLanguage,
                 ignoreForced: config.IgnoreForcedSubtitles,
-                // #83: when the user opts to count image subs as present, don't require text.
-                requireText: !config.CountImageSubtitlesAsPresent);
+                requireText: requireText))
+            {
+                return true;
+            }
+
+            try
+            {
+                var dir = Path.GetDirectoryName(item.Path);
+                if (string.IsNullOrEmpty(dir)) return false;
+                var baseName = Path.GetFileNameWithoutExtension(item.Path);
+                // An empty file is a subtitle that never got written: it does not count.
+                return SubtitleInventory.HasUsableSidecar(
+                    MediaFolder.GetFiles(dir, baseName + ".*").Where(f => new FileInfo(f).Length > 0),
+                    baseName,
+                    desiredLanguage,
+                    config.IgnoreForcedSubtitles,
+                    requireText,
+                    config.SubtitleLabel ?? SubtitleNaming.DefaultLabel);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;   // unreadable folder: generate, as when the streams cannot be read
+            }
         }
 
         /// <summary>
@@ -705,10 +730,11 @@ namespace WhisperSubs.Controller
                 ?? ownedFullFiles.FirstOrDefault();
 
             // Issue #82: if a usable subtitle in THIS language already exists (embedded or external,
-            // text, non-forced when configured) and we have NO partial to resume, skip generation.
-            // The resume path below (when an owned file exists) is preserved untouched.
-            // Bypassed when force=true (explicit manual request).
-            if (!force && existingSrtPath is null && ShouldSkipForExistingSubtitle(item, lang))
+            // text, non-forced when configured), skip generation, also when an earlier attempt left a
+            // partial of our own: finishing it would only duplicate the subtitle that is there now.
+            // Not asked again between the windows of one run (continueFromSeconds >= 0), which would
+            // stop a title half way. Bypassed when force=true (explicit manual request).
+            if (!force && continueFromSeconds < 0 && ShouldSkipForExistingSubtitle(item, lang))
             {
                 PluginEvents.Add(PluginEvents.Kind.Skipped, $"Already has a subtitle ({lang})", MediaItemResolver.DisplayName(item));
                 _logger.LogInformation("Skipping full subtitle for {ItemName} [{Language}]: usable subtitle already present", item.Name, lang);
