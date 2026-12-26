@@ -13,6 +13,10 @@
 
 ## About this fork
 
+<p align="center">
+  <img src="docs/images/whisper-subs-logo.png" alt="Jellyfin Whisper Subs Plugin" width="720"/>
+</p>
+
 **[tescophil/whisper-subs](https://github.com/tescophil/whisper-subs)** is a fork of [GeiserX/whisper-subs](https://github.com/GeiserX/whisper-subs) that keeps the original engine and makes the plugin simpler to set up and to watch, especially with an [akou](https://github.com/GeiserX/akou) server on another machine. Everything below "About this fork" is the original project's README, and its install steps point at the original plugin.
 
 **To install this fork**, add this repository in Jellyfin under **Dashboard > Plugins > Repositories**:
