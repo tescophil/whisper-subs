@@ -64,6 +64,7 @@ Then install **WhisperSubs** from the catalogue. After an update, restart the Je
 - Leftover akou jobs are judged by when the plugin loaded, not when the process started, so stopping them no longer loops.
 - akou jobs are checked every 10 seconds instead of every 60, so progress shows almost at once.
 - A title the daily task is already working on cannot be queued a second time beside it.
+- **A title is skipped when its subtitle file is in the folder, even if Jellyfin has not listed it yet.** The queue used to ask only Jellyfin, which adds a new recording to the library before it reads the subtitles next to it. The check also applies when an earlier attempt left an unfinished WhisperSubs file.
 - An akou row with no model chosen uses **best**, instead of an unrelated older setting.
 - The item-page script carries the plugin's version in its address, so browsers fetch the new one after an update.
 
