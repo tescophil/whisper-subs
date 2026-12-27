@@ -27,6 +27,12 @@ https://github.com/tescophil/whisper-subs/releases/latest/download/manifest.json
 
 Then install **WhisperSubs** from the catalogue. After an update, restart the Jellyfin service itself (for example `sudo systemctl restart jellyfin`) rather than restarting from the dashboard, and reload the browser page (Ctrl+F5).
 
+**Want the other plugins too?** Use this address instead, in the same place. It lists WhisperSubs together with BBC TV, Pluto TV, Plex TV, Now and Next and Stream Monitor, so one repository covers them all ([jellyfin-plugins](https://github.com/tescophil/jellyfin-plugins)):
+
+```
+https://raw.githubusercontent.com/tescophil/jellyfin-plugins/main/manifest.json
+```
+
 ### A new settings page
 
 - **Whisper Subs** in the sidebar, with a closed-caption icon, opens a dashboard with the plugin's logo, its name and a chip showing whether the transcription server is ready.
